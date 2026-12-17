@@ -157,15 +157,8 @@ void Refresh()
 		return;
 	paths.resize(pathCount);
 
-	// GPU names and HDR peak luminance by adapter LUID / GDI device name, from DXGI.
-	struct Output
-	{
-		LUID luid;
-		std::wstring device;
-		float maxLuminance;
-	};
+	// GPU names by adapter LUID, from DXGI.
 	std::vector<std::pair<LUID, std::string>> gpus;
-	std::vector<Output> outputs;
 	IDXGIFactory1 *factory = nullptr;
 	if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
 	{
@@ -175,19 +168,6 @@ void Refresh()
 			DXGI_ADAPTER_DESC1 desc;
 			adapter->GetDesc1(&desc);
 			gpus.push_back({desc.AdapterLuid, Narrow(desc.Description)});
-			IDXGIOutput *output;
-			for (UINT o = 0; adapter->EnumOutputs(o, &output) != DXGI_ERROR_NOT_FOUND; o++)
-			{
-				IDXGIOutput6 *output6;
-				if (SUCCEEDED(output->QueryInterface(IID_PPV_ARGS(&output6))))
-				{
-					DXGI_OUTPUT_DESC1 d1;
-					if (SUCCEEDED(output6->GetDesc1(&d1)))
-						outputs.push_back({desc.AdapterLuid, d1.DeviceName, d1.MaxLuminance});
-					output6->Release();
-				}
-				output->Release();
-			}
 			adapter->Release();
 		}
 		factory->Release();
@@ -228,12 +208,6 @@ void Refresh()
 			d.colorFormat = color.colorEncoding <= 4 ? formats[color.colorEncoding] : "";
 		}
 
-		DISPLAYCONFIG_SOURCE_DEVICE_NAME source = {};
-		source.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof source, path.sourceInfo.adapterId, path.sourceInfo.id};
-		if (DisplayConfigGetDeviceInfo(&source.header) == ERROR_SUCCESS)
-			for (const Output &o : outputs)
-				if (o.device == source.viewGdiDeviceName)
-					d.peakNits = o.maxLuminance;
 		for (auto &g : gpus)
 			if (g.first.LowPart == path.targetInfo.adapterId.LowPart && g.first.HighPart == path.targetInfo.adapterId.HighPart)
 				d.gpu = g.second;

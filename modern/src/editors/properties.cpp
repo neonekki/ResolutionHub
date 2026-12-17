@@ -29,11 +29,11 @@ public:
 		// Device ID
 		if (BeginCard("deviceid", "Device ID"))
 		{
-			if (ImGui::BeginTable("dev", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadOuterX))
+			if (ImGui::BeginTable("dev", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX))
 			{
 				ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, labelCol);
-				ImGui::TableSetupColumn("field", ImGuiTableColumnFlags_WidthFixed, S(128));
-				ImGui::TableSetupColumn("action", ImGuiTableColumnFlags_WidthStretch);
+				ImGui::TableSetupColumn("field", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+				ImGui::TableSetupColumn("action", ImGuiTableColumnFlags_WidthFixed, ButtonWidth("Reset") + S(4));
 
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(0);
@@ -123,13 +123,13 @@ public:
 		// Range limits
 		if (BeginCard("rangelimits", "Range limits"))
 		{
-			if (ImGui::BeginTable("r", 5, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadOuterX))
+			if (ImGui::BeginTable("r", 5, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX))
 			{
 				ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, labelCol);
-				ImGui::TableSetupColumn("min", ImGuiTableColumnFlags_WidthFixed, S(72));
-				ImGui::TableSetupColumn("dash", ImGuiTableColumnFlags_WidthFixed, S(16));
-				ImGui::TableSetupColumn("max", ImGuiTableColumnFlags_WidthFixed, S(72));
-				ImGui::TableSetupColumn("unit", ImGuiTableColumnFlags_WidthStretch);
+				ImGui::TableSetupColumn("min", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+				ImGui::TableSetupColumn("dash", ImGuiTableColumnFlags_WidthFixed, S(14));
+				ImGui::TableSetupColumn("max", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+				ImGui::TableSetupColumn("unit", ImGuiTableColumnFlags_WidthFixed, S(42));
 
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(0);

@@ -1,6 +1,7 @@
 #include "fields.h"
 #include "background.h"
 #include <cstdarg>
+#include <cmath>
 #include <cstring>
 #include <unordered_map>
 #include "icons.h"
@@ -461,7 +462,9 @@ ListResult ListBox(const char *id, const std::vector<ListItem> &items, int *sele
 	float rowHeight = ImGui::GetTextLineHeight() + S(12);
 	float rowGap = S(2);
 	// rows <= 0: fill the remaining height, leaving room for a toolbar row below.
-	float listH = rows > 0 ? rowHeight * rows + rowGap * (rows - 1) + S(8) : -(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y);
+	// rows > 0: size dynamically to the item count (min 3, capped at min(rows, 10) so dialogs stay compact).
+	int visibleRows = rows > 0 ? ImClamp((int)items.size(), 3, ImMin(rows, 10)) : 0;
+	float listH = visibleRows > 0 ? rowHeight * visibleRows + rowGap * (visibleRows - 1) + S(8) + 2.0f : -(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y);
 	ImVec2 size(width < 0 ? 0.0f : width, listH);
 
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, c.inputBg);
@@ -536,6 +539,27 @@ float ButtonWidth(const char *label, const char *icon)
 	return style.FramePadding.x * 2 + iconW + gap + labelSize.x;
 }
 
+static std::unordered_map<ImGuiID, float> smoothValues;
+static double movingUntil;
+
+float Smooth(ImGuiID id, float target, float speed)
+{
+	auto it = smoothValues.find(id);
+	if (it == smoothValues.end())
+		return smoothValues[id] = target; // first sight: no animation from zero
+	float &v = it->second;
+	float dt = ImMin(ImGui::GetIO().DeltaTime, 0.05f);
+	v += (target - v) * (1 - expf(-speed * dt));
+	if (fabsf(target - v) < 0.002f)
+		v = target;
+	else
+		movingUntil = ImGui::GetTime() + 0.1;
+	return v;
+}
+
+bool Animating() { return ImGui::GetTime() < movingUntil; }
+void KeepAnimating(double seconds) { movingUntil = ImMax(movingUntil, ImGui::GetTime() + seconds); }
+
 static bool ButtonImpl(const char *label, bool enabled, const char *icon, float width, bool accent)
 {
 	ImGuiWindow *window = ImGui::GetCurrentWindow();
@@ -563,9 +587,10 @@ static bool ButtonImpl(const char *label, bool enabled, const char *icon, float 
 		bool hovered = false, held = false;
 		pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
 
-		ImVec4 bg = accent
-			? ((held && hovered) ? c.accentActive : hovered ? c.accentHover : c.accent)
-			: ((held && hovered) ? c.controlActive : hovered ? c.controlHover : c.control);
+		// Hover and press fade instead of snapping.
+		float hot = Smooth(id, hovered ? 1.0f : 0.0f), down = Smooth(id + 1, held && hovered ? 1.0f : 0.0f, 30.0f);
+		ImVec4 bg = accent ? Lerp(Lerp(c.accent, c.accentHover, hot), c.accentActive, down)
+		                   : Lerp(Lerp(c.control, c.controlHover, hot), c.controlActive, down);
 		ImDrawList *dl = window->DrawList;
 		ImGui::RenderNavCursor(bb, id);
 		dl->AddRectFilled(bb.Min, bb.Max, ImGui::GetColorU32(bg), style.FrameRounding);
@@ -614,7 +639,8 @@ bool IconButton(const char *id, const char *icon, const char *tooltip, bool enab
 		bool hovered = false, held = false;
 		pressed = ImGui::ButtonBehavior(bb, gid, &hovered, &held);
 
-		ImVec4 bg = (held && hovered) ? c.controlActive : hovered ? c.controlHover : c.control;
+		float hot = Smooth(gid, hovered ? 1.0f : 0.0f), down = Smooth(gid + 1, held && hovered ? 1.0f : 0.0f, 30.0f);
+		ImVec4 bg = Lerp(Lerp(c.control, c.controlHover, hot), c.controlActive, down);
 		ImDrawList *dl = window->DrawList;
 		ImGui::RenderNavCursor(bb, gid);
 		dl->AddRectFilled(bb.Min, bb.Max, ImGui::GetColorU32(bg), style.FrameRounding);
@@ -673,7 +699,9 @@ bool BeginCard(const char *id, const char *caption, float height)
 	// Frosted glass: blurred background + card tint, then the border on top.
 	ImVec2 a = ImGui::GetWindowPos(), b(a.x + ImGui::GetWindowWidth(), a.y + ImGui::GetWindowHeight());
 	ImDrawList *dl = ImGui::GetWindowDrawList();
-	dl->PushClipRectFullScreen();
+	// Clip to the part of the card its parent shows, so a scrolled or overflowing card never paints outside it.
+	ImRect visible = ImGui::GetCurrentWindow()->OuterRectClipped;
+	dl->PushClipRect(visible.Min, visible.Max, false);
 	Glass(dl, a, b, c.card, S(8));
 	dl->AddRect(a, b, ImGui::GetColorU32(c.cardBorder), S(8));
 	dl->PopClipRect();

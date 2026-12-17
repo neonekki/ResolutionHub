@@ -83,6 +83,13 @@ void EndCard();
 
 std::string Format(const char *fmt, ...);
 
+// Animation: eases a stored value toward `target` (about 120 ms to settle), keyed by id.
+// While any value is still moving, Animating() is true so the window keeps rendering.
+float Smooth(ImGuiID id, float target, float speed = 18.0f);
+bool Animating();
+void KeepAnimating(double seconds); // for time-based transitions that do not use Smooth
+inline ImVec4 Lerp(const ImVec4 &a, const ImVec4 &b, float t) { return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t); }
+
 // Small rounded tag drawn on the same line, e.g. Badge("Advanced").
 void Badge(const char *text);
 inline void AdvancedBadge() { Badge("Advanced"); }

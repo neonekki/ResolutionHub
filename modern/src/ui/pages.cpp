@@ -1,4 +1,4 @@
-// ResolutionHub pages: raw EDID hex view with diff, profiles, EDID installer, settings and about.
+﻿// ResolutionHub pages: raw EDID hex view with diff, profiles, EDID installer, settings and about.
 #include <windows.h>
 #include <cstring>
 #include "app.h"
@@ -280,7 +280,7 @@ static void SectionTitle(const char *title, const char *description)
 	ImGui::PopFont();
 	if (description)
 	{
-		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + S(720));
+		ImGui::PushTextWrapPos(0);
 		ImGui::TextColored(Colors().textSecondary, "%s", description);
 		ImGui::PopTextWrapPos();
 	}
@@ -313,7 +313,8 @@ void DrawProfilesPage()
 	SectionTitle("Profiles", "A profile is a saved copy of everything on the Resolutions tab for this display. "
 	                         "Apply switches to a profile right away: it saves, restarts the driver, and goes back if you don't confirm.");
 
-	ImGui::SetNextItemWidth(S(320));
+	float saveW = ButtonWidth("Save current settings as profile", ICON_ADD);
+	ImGui::SetNextItemWidth(ImMax(S(180), ImGui::GetContentRegionAvail().x - saveW - ImGui::GetStyle().ItemSpacing.x));
 	bool enter = ImGui::InputTextWithHint("##name", "Name, e.g. 165 Hz gaming", name, sizeof name, ImGuiInputTextFlags_EnterReturnsTrue);
 	ImGui::SameLine();
 	if ((Button("Save current settings as profile", name[0] != 0, ICON_ADD) || (enter && name[0])))
@@ -520,15 +521,22 @@ void DrawSettingsPage()
 	store::Settings &s = app.settings;
 	bool changed = false;
 
-	if (Button("Back", true, ICON_BACK))
+	const float availW = ImGui::GetContentRegionAvail().x;
+	const float colW = ImMin(availW, S(860));
+	const float offsetX = IM_ROUND(ImMax(0.0f, (availW - colW) * 0.5f));
+	const float hdrY = ImGui::GetCursorPosY();
+	const float hdrH = ImMax(ImGui::GetFrameHeight(), FontTitle->FontSize);
+	const float backW = ButtonWidth("Back", ICON_BACK);
+	ImGui::SetCursorPos(ImVec2(offsetX, IM_ROUND(hdrY + (hdrH - ImGui::GetFrameHeight()) * 0.5f)));
+	if (Button("Back", true, ICON_BACK, backW))
 		app.ws = app.settingsReturn;
-	ImGui::SameLine(0, S(12));
+	ImGui::SetCursorPos(ImVec2(offsetX + backW + S(12), IM_ROUND(hdrY + (hdrH - FontTitle->FontSize) * 0.5f)));
 	ImGui::PushFont(FontTitle);
 	ImGui::TextUnformatted("Settings");
 	ImGui::PopFont();
-	ImGui::Dummy(ImVec2(0, S(8)));
+	ImGui::SetCursorPos(ImVec2(offsetX, hdrY + hdrH + S(12)));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-	ImGui::BeginChild("##settings_scroll", ImVec2(0, 0));
+	ImGui::BeginChild("##settings_scroll", ImVec2(colW, 0));
 	ImGui::PopStyleVar();
 
 	if (BeginCard("appearance", "Appearance"))
@@ -576,12 +584,12 @@ void DrawSettingsPage()
 	EndCard();
 	ImGui::Spacing();
 
-	if (BeginCard("safety", "Save and restart"))
+	if (BeginCard("safety", "OK (save and restart)"))
 	{
-		if (ImGui::BeginTable("safety_tbl", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadOuterX))
+		if (ImGui::BeginTable("safety_tbl", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX))
 		{
 			ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, S(200));
-			ImGui::TableSetupColumn("ctrl", ImGuiTableColumnFlags_WidthFixed, S(240));
+			ImGui::TableSetupColumn("ctrl", ImGuiTableColumnFlags_WidthStretch, 1.0f);
 
 			ImGui::TableNextRow();
 			ImGui::TableSetColumnIndex(0);
@@ -610,10 +618,10 @@ void DrawSettingsPage()
 		ImGui::PopTextWrapPos();
 		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(4));
 
-		if (ImGui::BeginTable("updates_tbl", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadOuterX))
+		if (ImGui::BeginTable("updates_tbl", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX))
 		{
 			ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, S(200));
-			ImGui::TableSetupColumn("ctrl", ImGuiTableColumnFlags_WidthFixed, S(280));
+			ImGui::TableSetupColumn("ctrl", ImGuiTableColumnFlags_WidthStretch, 1.0f);
 
 			ImGui::TableNextRow();
 			ImGui::TableSetColumnIndex(0);

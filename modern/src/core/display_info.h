@@ -18,7 +18,6 @@ struct Display
 	int bitsPerColor = 0;    // 0 = unknown
 	std::string colorFormat; // RGB, YCbCr 4:4:4, YCbCr 4:2:2, YCbCr 4:2:0
 	bool hdrSupported = false, hdrOn = false;
-	float peakNits = 0;      // from DXGI (EDID HDR metadata), 0 = unknown
 	bool primary = false;
 	// VRR as advertised by the EDID: AMD FreeSync or HDMI 2.1 VRR range. 0 = none found.
 	int vrrMin = 0, vrrMax = 0;

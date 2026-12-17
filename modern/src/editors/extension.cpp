@@ -23,25 +23,30 @@ public:
 
 	void Draw() override
 	{
+		const float sp = ImGui::GetStyle().ItemSpacing.x;
+		const float copyW = ButtonWidth("Copy", ICON_COPY);
+		const float pasteW = ButtonWidth("Paste", ICON_PASTE);
+		const float resetW = ButtonWidth("Reset", ICON_UNDO);
 		Label("Type:");
 		ImGui::SameLine(0, S(8));
+		float comboW = ImMax(S(160), ImGui::GetContentRegionAvail().x - (copyW + pasteW + resetW + sp * 3));
 		int type;
-		if (ModelCombo("##type", item.GetType(), [&](int i, char *t, int n) { return item.GetTypeText(i, t, n); }, &type, {}, S(280)))
+		if (ModelCombo("##type", item.GetType(), [&](int i, char *t, int n) { return item.GetTypeText(i, t, n); }, &type, {}, comboW))
 		{
 			item.SetType(type);
 			ClearSelections();
 		}
 		ImGui::SameLine();
-		if (Button("Copy", item.ExtensionCopyPossible(), ICON_COPY))
+		if (Button("Copy", item.ExtensionCopyPossible(), ICON_COPY, copyW))
 			item.ExtensionCopy();
 		ImGui::SameLine();
-		if (Button("Paste", item.ExtensionPastePossible(), ICON_PASTE))
+		if (Button("Paste", item.ExtensionPastePossible(), ICON_PASTE, pasteW))
 		{
 			item.ExtensionPaste();
 			ClearSelections();
 		}
 		ImGui::SameLine();
-		if (Button("Reset", item.ExtensionResetPossible(), ICON_UNDO))
+		if (Button("Reset", item.ExtensionResetPossible(), ICON_UNDO, resetW))
 		{
 			item.ExtensionReset();
 			ClearSelections();

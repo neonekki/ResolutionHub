@@ -30,45 +30,46 @@ void DrawEditors()
 	ImVec2 workPos(vp->WorkPos.x, vp->WorkPos.y + AppCaptionHeight()), workSize(vp->WorkSize.x, vp->WorkSize.y - AppCaptionHeight());
 
 	Editor *top = stack.back().get();
+	float pad = S(24);
 	float width = S(top->Width());
 	if (width > workSize.x - S(48))
 		width = workSize.x - S(48);
 
-	// Slide in from the right over 180 ms.
-	float t = (float)((ImGui::GetTime() - openedAt) / 0.18);
+	// Fade and grow in over 160 ms, like a dialog opening.
+	float t = (float)((ImGui::GetTime() - openedAt) / 0.16);
 	t = t > 1 ? 1 : t;
 	float ease = 1 - (1 - t) * (1 - t) * (1 - t);
-	float x = workPos.x + workSize.x - width * ease;
 
 	// Dim everything below; clicks on the dimmed area do nothing (modal like the original).
 	ImGui::SetNextWindowPos(workPos);
 	ImGui::SetNextWindowSize(workSize);
-	ImGui::PushStyleColor(ImGuiCol_WindowBg, c.overlay);
+	ImVec4 dim = c.overlay;
+	dim.w *= ease;
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, dim);
 	ImGui::Begin("##editor_overlay", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus);
 	// Child windows created later (new pages, cards) are appended above everything; keep the overlay over them so nothing behind it is hovered or clicked.
-	ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
-	{
-		// Soft Fluent elevation shadow to the left of the drawer.
-		float shadowW = S(20);
-		ImU32 clearCol = IM_COL32(0, 0, 0, 0);
-		ImU32 edgeCol = ImGui::GetColorU32(ImVec4(0, 0, 0, c.dark ? 0.30f : 0.14f));
-		ImGui::GetWindowDrawList()->AddRectFilledMultiColor(ImVec2(x - shadowW, workPos.y), ImVec2(x, workPos.y + workSize.y), clearCol, edgeCol, edgeCol, clearCol);
-	}
+	// While the dialog's own combo or popup is open, leave the order alone so the popup stays on top.
+	const bool popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+	if (!popupOpen)
+		ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
 	ImGui::End();
 	ImGui::PopStyleColor();
 
-	ImGui::SetNextWindowPos(ImVec2(x, workPos.y));
-	ImGui::SetNextWindowSize(ImVec2(width, workSize.y));
-	ImGui::SetNextWindowFocus();
+	// Centered dialog sized to its content: the body scrolls only past the window height.
+	ImVec2 center(workPos.x + workSize.x * 0.5f, workPos.y + workSize.y * 0.5f + (1 - ease) * S(16));
+	ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	// Keep the dialog above the overlay, but never take focus from its own open combo or popup.
+	if (!popupOpen)
+		ImGui::SetNextWindowFocus();
+	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.2f + 0.8f * ease);
 	ImGui::PushStyleColor(ImGuiCol_WindowBg, c.panel);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(24), S(20)));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
-	ImGui::Begin("##editor_panel", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-
-	// Subtle 1px left and top hairlines separating the drawer from the backdrop and title bar.
+	ImGui::PushStyleColor(ImGuiCol_Border, c.controlBorder);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, S(20)));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(10));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+	ImGui::Begin("##editor_panel", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
 	ImDrawList *dl = ImGui::GetWindowDrawList();
-	dl->AddLine(ImVec2(x, workPos.y), ImVec2(x, workPos.y + workSize.y), ImGui::GetColorU32(c.controlBorder));
-	dl->AddLine(ImVec2(x, workPos.y), ImVec2(x + width, workPos.y), ImGui::GetColorU32(c.layerBorder));
+	ImVec2 winPos = ImGui::GetWindowPos();
 
 	// Breadcrumb: parent editors in secondary text, current one as the title.
 	if (stack.size() > 1)
@@ -83,24 +84,29 @@ void DrawEditors()
 		ImGui::NewLine();
 		ImGui::SetCursorPosY(ImGui::GetCursorPosY() - S(4));
 	}
-	ImGui::PushFont(FontTitle);
+	ImGui::PushFont(FontSubtitle);
 	ImGui::TextUnformatted(top->Title().c_str());
 	ImGui::PopFont();
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(4));
 
-	float footer = S(20) + ImGui::GetFrameHeight();
-	ImGui::BeginChild("##editor_body", ImVec2(0, -footer), ImGuiChildFlags_None);
+	float bodyW = width - pad * 2;
+	float chrome = S(112) + (stack.size() > 1 ? ImGui::GetTextLineHeightWithSpacing() : 0);
+	ImGui::SetNextWindowSizeConstraints(ImVec2(bodyW, 0), ImVec2(bodyW, ImMax(S(120), workSize.y - S(32) - chrome)));
+	ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, S(6));
+	ImGui::BeginChild("##editor_body", ImVec2(bodyW, 0), ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoBackground);
+	ImGui::PopStyleVar();
 	ImGui::PushID(top);
 	top->Draw();
 	ImGui::PopID();
 	ImGui::EndChild();
 
+	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(8));
 	ImVec2 sep = ImGui::GetCursorScreenPos();
-	dl->AddLine(sep, ImVec2(x + width - S(24), sep.y), ImGui::GetColorU32(c.layerBorder));
+	dl->AddLine(ImVec2(winPos.x, sep.y), ImVec2(winPos.x + width, sep.y), ImGui::GetColorU32(c.layerBorder));
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(12));
 	bool canCommit = top->CanCommit();
 	float buttonWidth = S(112);
-	ImGui::SetCursorPosX(ImGui::GetWindowWidth() - S(24) - buttonWidth * 2 - ImGui::GetStyle().ItemSpacing.x);
+	ImGui::SetCursorPosX(pad + bodyW - buttonWidth * 2 - ImGui::GetStyle().ItemSpacing.x);
 	bool ok = AccentButton("OK", canCommit, nullptr, buttonWidth);
 	ImGui::SameLine();
 	bool cancel = Button("Cancel", true, nullptr, buttonWidth);
@@ -114,8 +120,8 @@ void DrawEditors()
 		ok = true;
 
 	ImGui::End();
-	ImGui::PopStyleVar(2);
-	ImGui::PopStyleColor();
+	ImGui::PopStyleVar(4);
+	ImGui::PopStyleColor(2);
 
 	if (ok || cancel)
 	{

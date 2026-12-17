@@ -29,6 +29,12 @@ template <class T> using OnOk = std::function<void(T &)>;
 
 // detailed.cpp     <- DetailedResolutionFormClass
 void OpenDetailedResolutionEditor(const DetailedResolutionClass &item, OnOk<DetailedResolutionClass> onOk);
+// Highest native refresh rate of the current display (Hz), for the editor's Max refresh button.
+void SetDetailedRateHint(double hz);
+// Native size of the current display, for the editor's Aspect ratio helper.
+void SetDetailedNativeHint(int w, int h);
+// Sets a new resolution's refresh rate to that hint (whole Hz).
+void ApplyMaxRate(DetailedResolutionClass &item);
 // standard.cpp     <- StandardResolutionFormClass
 void OpenStandardResolutionEditor(const StandardResolutionClass &item, OnOk<StandardResolutionClass> onOk);
 // properties.cpp   <- PropertiesFormClass

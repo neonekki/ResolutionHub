@@ -1,33 +1,61 @@
-<p align="center"><img src="modern/res/icon-256.png" width="96" alt="ResolutionHub icon"></p>
+<p align="center"><img src="modern/res/icon-256.png" width="112" alt="ResolutionHub icon"></p>
 
-# ResolutionHub
+<h1 align="center">ResolutionHub</h1>
 
-**ResolutionHub is built on [Custom Resolution Utility (CRU)](https://www.monitortests.com/forum/Thread-Custom-Resolution-Utility-CRU) and [Scaled Resolution Editor (SRE)](https://monitortests.com/scaled-resolution-editor) by ToastyX.** All of the EDID, driver restart, reset and scaled resolution code comes from ToastyX's original programs, used under the GNU GPL v3. ResolutionHub is an unofficial, separate app. ToastyX does not make or support it.
+<p align="center"><b>A modern alternative to Custom Resolution Utility and Scaled Resolution Editor.</b><br>
+CRU, SRE and their helper tools in one fast, portable 64-bit exe.</p>
 
-ResolutionHub puts CRU, SRE and their helper tools in one 64-bit `ResolutionHub.exe` with a new interface. It needs no installer, DLLs or runtime, and runs as administrator.
+<p align="center">
+<a href="https://github.com/neonekki/ResolutionHub/releases/latest"><img src="https://img.shields.io/github/v/release/neonekki/ResolutionHub?style=flat-square&color=000000&label=download" alt="Download"></a>
+<img src="https://img.shields.io/badge/Windows-10%20%7C%2011-000000?style=flat-square" alt="Windows 10 and 11">
+<img src="https://img.shields.io/badge/license-GPLv3-000000?style=flat-square" alt="GPLv3">
+</p>
 
-## What it does
+> **Built on the work of ToastyX.** ResolutionHub uses the code of [Custom Resolution Utility (CRU)](https://www.monitortests.com/forum/Thread-Custom-Resolution-Utility-CRU) and [Scaled Resolution Editor (SRE)](https://monitortests.com/scaled-resolution-editor) by ToastyX, under the GNU GPL v3. All EDID, driver restart, reset and scaled resolution logic comes from ToastyX's programs. ResolutionHub is an unofficial app. ToastyX does not make or support it.
 
-| Workspace | Original tool | What you edit |
+<p align="center"><img src="docs/home.png" width="860" alt="ResolutionHub home screen"></p>
+
+## Download
+
+1. Get `ResolutionHub.exe` from the [latest release](https://github.com/neonekki/ResolutionHub/releases/latest).
+2. Run it. It asks for administrator rights, like CRU.
+
+No installer, no DLLs, no runtime. Nothing runs in the background: no tray icon, no service, no startup entry.
+
+## Why ResolutionHub
+
+| | CRU + SRE | ResolutionHub |
 |---|---|---|
-| Monitors `CRU` | Custom Resolution Utility 1.5.3 | Each monitor's EDID override: detailed and standard resolutions, refresh rates, timings, extension blocks (CTA-861, DisplayID), HDR, FreeSync, HDMI data |
-| Scaled resolutions `SRE` | Scaled Resolution Editor 1.0 | The list of resolutions the AMD or NVIDIA driver scales to your native panel |
+| Programs | CRU, SRE, restart, restart64, reset-all, EDID installer | One `ResolutionHub.exe` |
+| Interface | Classic Win32 dialogs, fixed size, no DPI scaling | Resizable, DPI aware, dark OLED theme, custom title bar |
+| Safety net | Restart the driver and hope | Save and restart reverts after 15 s unless you press Keep |
+| Undo | None | Ctrl+Z and Ctrl+Y per monitor and per GPU |
+| Display info | None | Live mode, refresh, bit depth, HDR, GPU and VRR range per display |
+| Timing presets | Picking one changes the numbers | Edited timings show which preset they match and stay editable |
+| Refresh rate | New resolutions start at 60 Hz | One click sets the monitor's max refresh |
+| Aspect ratios | Manual math | Helper with common ratios and a custom ratio, in both workspaces |
+| Profiles | Export files by hand | Named profiles per monitor and per GPU |
 
-Every function of the originals is kept: import, export (including the standalone EDID installer `.exe`), copy, paste, delete, reset, the driver restart and reset-all tools.
+Every function of CRU 1.5.3 and SRE 1.0 is kept: detailed and standard resolutions, extension blocks (CTA-861, DisplayID), HDR, FreeSync, HDMI data, import, export (including the standalone EDID installer `.exe`), copy, paste, delete, reset, driver restart and reset all.
 
-## New in ResolutionHub
+## Workspaces
 
-- Home screen with live info for every display: mode, refresh rate, bit depth, color format, HDR state and peak brightness, connection, GPU, and the VRR range the monitor advertises.
-- Top bar to switch between Home, Monitors and Scaled resolutions. Driver restart and Reset all are always one click away.
-- Save and restart: saves, restarts the graphics driver, and goes back to the old settings after a countdown (15 s by default) unless you press Keep. Works for both workspaces.
-- Undo and redo (Ctrl+Z, Ctrl+Y) per monitor and per GPU. Ctrl+S saves.
-- Profiles per monitor and per GPU, saved as files.
-- Scaled resolutions: quick-add buttons for common resolutions, and an aspect ratio helper that shows a resolution stretched or letterboxed on your panel.
-- Monitors (Advanced): raw EDID hex view with diff, EDID installer page, and a timing preview with an HDMI and DisplayPort bandwidth check.
-- Themes: OLED black (pure #000000, black and white), Windows gray and Light. Optional Mica backdrop and an animated background, both switchable in Settings.
-- Optional update check against GitHub releases. It stays off until a repository is set in Settings.
+| Tab | Replaces | What you edit |
+|---|---|---|
+| Home | | Live info for every display and quick access to the tools |
+| Monitors `CRU` | Custom Resolution Utility 1.5.3 | Each monitor's EDID override |
+| Scaled resolutions `SRE` | Scaled Resolution Editor 1.0 | The resolutions the AMD or NVIDIA driver scales to your native panel |
 
-Nothing runs in the background. No tray icon, no service, no startup entry.
+The bottom bar keeps CRU's familiar actions: Restart driver, Reset all, Cancel, Apply and OK. Hover a button to see its CRU name.
+
+## More features
+
+- Editors open as centered dialogs sized to their content, like CRU.
+- Disconnected monitors are hidden by default. A "Show disconnected" toggle brings them back.
+- Advanced section for Monitors: raw EDID hex view with diff, EDID installer page, timing preview with an HDMI and DisplayPort bandwidth check.
+- Quick-add buttons for common scaled resolutions, with a preview of stretched or letterboxed output.
+- Themes: OLED black (pure #000000), Windows gray and Light. Optional Mica backdrop and animated background.
+- Optional update check against GitHub releases, off until enabled in Settings.
 
 ## Command line
 
@@ -39,9 +67,9 @@ Nothing runs in the background. No tray icon, no service, no startup entry.
 | `ResolutionHub.exe --reset-edid <file> [/q]` | EDID installer, Reset |
 | `ResolutionHub.exe --self-test` | Built-in checks, exit code 0 = pass |
 
-A copy renamed to `restart*.exe` or `reset-all*.exe` behaves like that tool.
+A copy renamed to `restart*.exe` or `reset-all*.exe` behaves like that tool, so recovery from safe mode still works the CRU way.
 
-## Build
+## Build from source
 
 Needs Visual Studio 2022 Build Tools (C++ workload, Windows 11 SDK), CMake and Ninja.
 
@@ -51,23 +79,18 @@ Needs Visual Studio 2022 Build Tools (C++ workload, Windows 11 SDK), CMake and N
 
 Output: `modern\build\ResolutionHub.exe`.
 
-## Source layout
-
 | Path | Contents |
 |---|---|
-| `CRU/` | Original CRU 1.5.3 source by ToastyX. The EDID model (`*Class.cpp`) compiles unchanged, with two additions in `DisplayClass` (snapshots, raw EDID access) |
+| `CRU/` | Original CRU 1.5.3 source by ToastyX. The EDID model compiles unchanged, with two additions in `DisplayClass` (snapshots, raw EDID access) |
 | `SRE/` | Original SRE 1.0 model by ToastyX, compiled unchanged |
 | `restart/`, `reset-all/`, `edid-installer/` | Original helper tools by ToastyX, compiled inside namespaces |
 | `modern/src/` | ResolutionHub interface: window host, themes, editors, workspaces, live display info |
 | `modern/third_party/imgui/` | Dear ImGui 1.91.9 (MIT) |
-| `modern/tools/make_icon.py` | Generates the app icon |
 
-## Settings and data
-
-Settings, monitor profiles and GPU profiles live in `%APPDATA%\ResolutionHub`.
+Settings and profiles live in `%APPDATA%\ResolutionHub`.
 
 ## License
 
 GNU General Public License v3 or later, the license of CRU and SRE. See [LICENSE](LICENSE).
 
-Custom Resolution Utility and Scaled Resolution Editor Copyright (C) ToastyX. This program comes with ABSOLUTELY NO WARRANTY. Editing EDID overrides or driver settings can leave a display blank until the change is reverted. Save and restart reverts on its own, and Reset all from safe mode removes every monitor override.
+Custom Resolution Utility and Scaled Resolution Editor Copyright (C) ToastyX. This program comes with ABSOLUTELY NO WARRANTY. A bad EDID override or driver setting can leave a display blank until it is reverted. Save and restart reverts on its own, and Reset all from safe mode removes every monitor override.

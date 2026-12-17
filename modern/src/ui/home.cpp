@@ -1,4 +1,4 @@
-// Home screen: live display cards on one grid, the two tool workspaces side by side, and a single tip line.
+﻿// Home screen: live display cards on one grid, the two tool workspaces side by side, and a single tip line.
 #include <windows.h>
 #include "app_state.h"
 #include "core/display_info.h"
@@ -27,10 +27,7 @@ std::string Hdr(const info::Display &d)
 {
 	if (!d.hdrSupported)
 		return "Not supported";
-	std::string s = d.hdrOn ? "On" : "Supported, off";
-	if (d.peakNits > 0)
-		s += Format(", peak %.0f nits", d.peakNits);
-	return s;
+	return d.hdrOn ? "On" : "Supported, off";
 }
 
 std::string Vrr(const info::Display &d)
@@ -479,7 +476,7 @@ void DrawHomePage()
 	ImGui::GetWindowDrawList()->AddLine(lineP, ImVec2(lineP.x + width, lineP.y), ImGui::GetColorU32(c.layerBorder));
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(12));
 	ImGui::PushTextWrapPos(width);
-	ImGui::TextColored(c.textSecondary, ICON_INFO "  Changes apply after Save and a driver restart. Save and restart reverts after %d seconds unless you press Keep. Black screen? Wait, or run Reset all from safe mode.", app.settings.autoRevertSeconds);
+	ImGui::TextColored(c.textSecondary, ICON_INFO "  Changes apply after Apply and a driver restart. OK does both, then reverts after %d seconds unless you press Keep. Black screen? Wait, or run Reset all from safe mode.", app.settings.autoRevertSeconds);
 	ImGui::PopTextWrapPos();
 
 	ImGui::EndChild();

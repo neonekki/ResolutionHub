@@ -1,5 +1,5 @@
 // Editor stack: replaces the original modal dialog chain (TForm::ShowModal) with a
-// slide-over panel. Each editor edits its own copy of an item; OK hands the copy to
+// centered dialog. Each editor edits its own copy of an item; OK hands the copy to
 // a callback (like the caller's `if (ShowModal() == mrOk) List->Set(...)`), Cancel drops it.
 // Nested editors push on top; parents stay alive below them.
 #pragma once

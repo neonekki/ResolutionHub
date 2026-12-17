@@ -448,6 +448,9 @@ int RunGui(HINSTANCE instance, int show)
 	ImGui::CreateContext();
 	ImGuiIO &io = ImGui::GetIO();
 	io.IniFilename = nullptr;
+#ifdef NDEBUG
+	io.ConfigDebugHighlightIdConflicts = false; // a programmer warning, never shown to users
+#endif
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
 	if (!CreateDevice())

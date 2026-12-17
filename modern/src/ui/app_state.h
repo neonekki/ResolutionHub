@@ -39,6 +39,7 @@ struct AppState
 	std::unique_ptr<DisplayListClass> list;
 	int current = 0;
 	Workspace ws = WsHome, settingsReturn = WsHome;
+	bool showDisconnected = false; // Monitors device bar lists inactive displays too
 	Page page = PageResolutions;
 	std::vector<Snapshot> saved;     // registry state of each display (at load / after save)
 	std::vector<bool> savedOverride; // display had an override in the registry at load
@@ -76,8 +77,9 @@ void AskRestart(std::function<void()> revert, bool restartNow);
 bool DeviceChip(const char *icon, const char *label, const char *secondary, bool selected, bool dim, const char *tooltip = nullptr);
 void OpenMonitor(const std::string &edidId); // Monitors workspace with that display selected
 void OpenSettings();
-// Status line plus Discard / Save / Save and restart. Returns 0, or 1 discard, 2 save, 3 save and restart.
-int SaveFooter(int dirtyCount, const char *noun, const char *saveTip);
+// Restart driver and Reset all, the unsaved status, then Cancel / Apply / OK. Returns 0, or 1 cancel, 2 apply, 3 OK.
+// tool names the original program for the tooltips ("CRU" or "SRE").
+int SaveFooter(int dirtyCount, const char *noun, const char *tool);
 
 // Home screen and live display info (home.cpp).
 void DrawHomePage();

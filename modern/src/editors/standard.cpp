@@ -40,21 +40,32 @@ public:
 				if (!s.IsOther())
 					Label("Refresh rate");
 				ImGui::TableSetColumnIndex(1);
+				const float sp = ImGui::GetStyle().ItemSpacing.x;
+				const float hzW = ImGui::CalcTextSize("Hz").x;
 				if (s.IsOther())
 				{
-					if (IntField("##width", s.GetWidth(), 4, {true, s.IsValidWidth(), true}, &value, S(88)))
+					const float xW = ImGui::CalcTextSize("x").x;
+					const float atW = ImGui::CalcTextSize("@").x;
+					const float fieldW = ImMax(S(56), (ImGui::GetContentRegionAvail().x - xW - atW - hzW - sp * 5) / 3.0f);
+					if (IntField("##width", s.GetWidth(), 4, {true, s.IsValidWidth(), true}, &value, fieldW))
 						s.SetWidth(value);
 					ImGui::SameLine();
 					UnitLabel("x");
 					ImGui::SameLine();
-					if (IntField("##height", s.GetHeight(), 4, {true, s.IsValidHeight(), true}, &value, S(88)))
+					if (IntField("##height", s.GetHeight(), 4, {true, s.IsValidHeight(), true}, &value, fieldW))
 						s.SetHeight(value);
 					ImGui::SameLine();
 					UnitLabel("@");
 					ImGui::SameLine();
+					if (IntField("##rate", s.GetRate(), 3, {true, s.IsValidRate(), true}, &value, fieldW))
+						s.SetRate(value);
 				}
-				if (IntField("##rate", s.GetRate(), 3, {true, s.IsValidRate(), true}, &value, S(72)))
-					s.SetRate(value);
+				else
+				{
+					const float rateW = ImMax(S(72), ImGui::GetContentRegionAvail().x - hzW - sp);
+					if (IntField("##rate", s.GetRate(), 3, {true, s.IsValidRate(), true}, &value, rateW))
+						s.SetRate(value);
+				}
 				ImGui::SameLine();
 				UnitLabel("Hz");
 				ImGui::EndTable();

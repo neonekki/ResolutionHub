@@ -1,6 +1,9 @@
-// Port of TDetailedResolutionForm. Same model calls, same enable/valid/gray rules;
+﻿// Port of TDetailedResolutionForm. Same model calls, same enable/valid/gray rules;
 // adds the timing diagram and link bandwidth check below.
+#include <cmath>
+#include <cstdio>
 #include "editors.h"
+#include "ui/aspect.h"
 #include "ui/editor.h"
 #include "ui/fields.h"
 #include "ui/icons.h"
@@ -10,6 +13,41 @@
 using namespace ui;
 
 namespace {
+
+double maxRateHint; // highest native refresh rate of the display being edited, in Hz
+int nativeWHint, nativeHHint; // native active size of the display being edited
+
+// CRU stores every timing as numbers, so an edited entry always opens as Manual.
+// Returns the automatic or standard mode that produces exactly these numbers, or -1.
+// The entry stays Manual so every field remains editable; the combo only names the match.
+int MatchingTiming(const DetailedResolutionClass &src)
+{
+	DetailedResolutionClass d = src;
+	if (d.GetTiming() != TIMING_MANUAL)
+		return -1;
+	for (int mode = TIMING_AUTOMATIC_PC; mode <= TIMING_GTF_STANDARD; mode++)
+	{
+		DetailedResolutionClass t = d;
+		if (!t.SetTiming(mode) || !t.IsValid())
+			continue;
+		if (t.GetHActive() == d.GetHActive() && t.GetVActive() == d.GetVActive() &&
+		    t.GetHFront() == d.GetHFront() && t.GetHSync() == d.GetHSync() && t.GetHBack() == d.GetHBack() &&
+		    t.GetVFront() == d.GetVFront() && t.GetVSync() == d.GetVSync() && t.GetVBack() == d.GetVBack() &&
+		    t.GetHPolarity() == d.GetHPolarity() && t.GetVPolarity() == d.GetVPolarity() &&
+		    std::llabs(t.GetActualPClock() - d.GetActualPClock()) <= 1)
+			return mode;
+	}
+	return -1;
+}
+
+void SetMaxRate(DetailedResolutionClass &d)
+{
+	if (maxRateHint <= 0)
+		return;
+	if (d.GetTiming() == TIMING_MANUAL || d.GetTiming() == TIMING_MANUAL_VTOTAL)
+		d.SetLastRate(0);
+	d.SetVRate(std::llround(maxRateHint) * (long long)std::pow(10.0, d.GetVRateDigits()));
+}
 
 class DetailedResolutionEditor : public ItemEditor<DetailedResolutionClass>
 {
@@ -27,34 +65,77 @@ public:
 		const bool manualVTotal = timing == TIMING_MANUAL_VTOTAL;
 		const bool editable = manual || manualVTotal;
 
-		// Timing row
+		// Timing row: combo stretches so Copy / Paste / Reset sit flush right.
+		const float sp = ImGui::GetStyle().ItemSpacing.x;
+		const float copyW = ButtonWidth("Copy", ICON_COPY);
+		const float pasteW = ButtonWidth("Paste", ICON_PASTE);
+		const float resetW = ButtonWidth("Reset", ICON_UNDO);
 		Label("Timing");
 		ImGui::SameLine(0, S(8));
+		float comboW = ImMax(S(160), ImGui::GetContentRegionAvail().x - (copyW + pasteW + resetW + sp * 3));
 		int value;
-		if (ModelCombo("##timing", timing, [&](int i, char *t, int n) { return d.GetTimingText(i, t, n); }, &value, {}, S(280)))
+		const int match = timing == TIMING_MANUAL ? MatchingTiming(d) : -1;
+		auto timingText = [&](int i, char *t, int n) {
+			if (!d.GetTimingText(i, t, n))
+				return false;
+			char preset[TEXTSIZE];
+			if (i == TIMING_MANUAL && match >= 0 && d.GetTimingText(match, preset, TEXTSIZE))
+				std::snprintf(t, n, "Manual (matches %s)", preset);
+			return true;
+		};
+		if (ModelCombo("##timing", timing, timingText, &value, {}, comboW))
 			d.SetTiming(value);
 		ImGui::SameLine();
-		if (Button("Copy", d.CopyPossible(), ICON_COPY))
+		if (Button("Copy", d.CopyPossible(), ICON_COPY, copyW))
 			d.Copy();
 		ImGui::SameLine();
-		if (Button("Paste", d.PastePossible(), ICON_PASTE))
+		if (Button("Paste", d.PastePossible(), ICON_PASTE, pasteW))
 			d.Paste();
 		ImGui::SameLine();
-		if (Button("Reset", d.ResetPossible(), ICON_UNDO))
+		if (Button("Reset", d.ResetPossible(), ICON_UNDO, resetW))
 			d.Reset();
+		if (maxRateHint > 0)
+		{
+			std::string label = Format("Max refresh (%.0f Hz)", maxRateHint);
+			if (Button(label.c_str(), true, ICON_FLASH))
+				SetMaxRate(d);
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+				ImGui::SetTooltip("Sets the refresh rate to the highest one this monitor lists at its native resolution");
+			ImGui::SameLine();
+		}
+		if (showAspect ? AccentButton("Aspect ratio", true, ICON_CALC) : Button("Aspect ratio", true, ICON_CALC))
+			showAspect = !showAspect;
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+			ImGui::SetTooltip("Pick a resolution by aspect ratio and preview how it fits your screen");
+		if (showAspect)
+		{
+			ImGui::Spacing();
+			if (BeginCard("aspect", "Aspect ratio helper"))
+			{
+				int w = 0, h = 0;
+				auto canUse = [](int width, int height) { return width >= 1 && height >= 1; };
+				if (AspectHelper("detailed_aspect", nativeWHint, nativeHHint, "Use", canUse,
+				                 "Choose display or GPU scaling in the AMD or NVIDIA control panel.", &w, &h))
+				{
+					d.SetHActive(w);
+					d.SetVActive(h);
+				}
+			}
+			EndCard();
+		}
 		ImGui::Spacing();
 
 		// Parameters
 		if (BeginCard("params", "Parameters"))
 		{
 			char text[TEXTSIZE];
-			if (ImGui::BeginTable("p", 5, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadOuterX))
+			if (ImGui::BeginTable("p", 5, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX))
 			{
-				ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, S(136));
-				ImGui::TableSetupColumn("h", ImGuiTableColumnFlags_WidthFixed, S(104));
-				ImGui::TableSetupColumn("hu", ImGuiTableColumnFlags_WidthFixed, S(64));
-				ImGui::TableSetupColumn("v", ImGuiTableColumnFlags_WidthFixed, S(104));
-				ImGui::TableSetupColumn("vu", ImGuiTableColumnFlags_WidthStretch);
+				ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, S(120));
+				ImGui::TableSetupColumn("h", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+				ImGui::TableSetupColumn("hu", ImGuiTableColumnFlags_WidthFixed, S(54));
+				ImGui::TableSetupColumn("v", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+				ImGui::TableSetupColumn("vu", ImGuiTableColumnFlags_WidthFixed, S(54));
 
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(1);
@@ -135,12 +216,12 @@ public:
 		{
 			char text[TEXTSIZE];
 			const int vDigits = d.GetVRateDigits(), hDigits = d.GetHRateDigits(), pDigits = d.GetPClockDigits();
-			if (ImGui::BeginTable("f", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadOuterX))
+			if (ImGui::BeginTable("f", 4, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX))
 			{
-				ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, S(136));
-				ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthFixed, S(128));
-				ImGui::TableSetupColumn("unit", ImGuiTableColumnFlags_WidthFixed, S(48));
-				ImGui::TableSetupColumn("actual", ImGuiTableColumnFlags_WidthStretch);
+				ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, S(120));
+				ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+				ImGui::TableSetupColumn("unit", ImGuiTableColumnFlags_WidthFixed, S(54));
+				ImGui::TableSetupColumn("actual", ImGuiTableColumnFlags_WidthStretch, 1.0f);
 
 				auto rate = [&](const char *name, int index, bool radioVisible, bool labelVisible, bool enabled, bool set, bool valid,
 				                long long v, int digits, int maxLength, bool (DetailedResolutionClass::*setter)(long long), const char *unit,
@@ -201,9 +282,17 @@ public:
 		}
 		EndCard();
 	}
+
+private:
+	bool showAspect = false;
 };
 
 } // namespace
+
+void SetDetailedRateHint(double hz) { maxRateHint = hz; }
+void SetDetailedNativeHint(int w, int h) { nativeWHint = w; nativeHHint = h; }
+
+void ApplyMaxRate(DetailedResolutionClass &item) { SetMaxRate(item); }
 
 void OpenDetailedResolutionEditor(const DetailedResolutionClass &item, OnOk<DetailedResolutionClass> onOk)
 {

@@ -5,6 +5,7 @@
 #include <cmath>
 #include "SRE.h"
 #include "app_state.h"
+#include "aspect.h"
 #include "core/display_info.h"
 #include "dialogs.h"
 #include "fields.h"
@@ -231,7 +232,10 @@ void DrawListCard(float height)
 	// Width x Height + Add (Enter in either box adds, like the original).
 	int w = ParseInt(widthText), h = ParseInt(heightText);
 	bool wOk = list.IsValidWidth(w), hOk = list.IsValidHeight(h);
-	float box = S(84);
+	const float sp = ImGui::GetStyle().ItemSpacing.x;
+	const float addW = ButtonWidth("Add", ICON_ADD);
+	const float xW = ImGui::CalcTextSize("x").x;
+	float box = ImMax(S(64), (ImGui::GetContentRegionAvail().x - addW - xW - sp * 3) * 0.5f);
 	bool enter = false;
 	ImGui::PushStyleColor(ImGuiCol_Text, wOk || !*widthText ? c.text : c.textInvalid);
 	ImGui::SetNextItemWidth(box);
@@ -330,84 +334,19 @@ void DrawQuickAdd()
 
 void DrawAspectHelper()
 {
-	const Palette &c = Colors();
-	if (!BeginCard("##sre_aspect", "Aspect ratio helper"))
+	if (BeginCard("##sre_aspect", "Aspect ratio helper"))
 	{
-		EndCard();
-		return;
-	}
-	// Native panel: the active display on this GPU, else the primary one.
-	static int nativeW, nativeH;
-	static int ratio = 0, height = 0, lastGpu = -1;
-	if (lastGpu != current || !nativeW)
-	{
+		// Native panel: the active display on this GPU, else the primary one.
 		const info::Display *pick = nullptr;
 		std::string name = Narrow(Gpu().GetName());
 		for (const info::Display &d : info::Displays())
 			if (!pick || d.gpu == name || (d.primary && pick->gpu != name))
 				pick = &d;
-		nativeW = pick ? pick->width : 1920;
-		nativeH = pick ? pick->height : 1080;
-		height = nativeH;
-		lastGpu = current;
+		int w, h;
+		auto canAdd = [](int width, int height) { return List().IsValidWidth(width) && List().IsValidHeight(height) && !List().IsAdded(SRE::Resolution(width, height)); };
+		if (AspectHelper("sre", pick ? pick->width : 1920, pick ? pick->height : 1080, "Add", canAdd, "Pick the scaling mode in the AMD or NVIDIA control panel.", &w, &h))
+			Add(SRE::Resolution(w, h));
 	}
-	static const char *names[] = {"4:3", "5:4", "16:10", "16:9", "21:9", "32:9"};
-	static const float ratios[] = {4.f / 3, 5.f / 4, 16.f / 10, 16.f / 9, 64.f / 27, 32.f / 9};
-	ImGui::AlignTextToFramePadding();
-	ImGui::TextColored(c.textSecondary, "Panel %d x %d.  Ratio", nativeW, nativeH);
-	ImGui::SameLine();
-	Combo("##ratio", ratio, std::vector<const char *>(names, names + 6), &ratio, {}, S(90));
-	ImGui::SameLine();
-	ImGui::TextColored(c.textSecondary, "Height");
-	ImGui::SameLine();
-	ImGui::SetNextItemWidth(S(90));
-	ImGui::InputInt("##aspect_h", &height, 0, 0);
-	height = height < 1 ? 1 : height > 8192 ? 8192 : height;
-	int width = (int)lroundf(height * ratios[ratio] / 2) * 2; // even widths scale cleanly
-	SRE::Resolution r(width, height);
-	bool ok = List().IsValidWidth(width) && List().IsValidHeight(height) && !List().IsAdded(r);
-	ImGui::SameLine();
-	if (AccentButton(Format("Add %d x %d", width, height).c_str(), ok, ICON_ADD))
-		Add(r);
-
-	// Picture of the panel: the image stretched to it, and outlined where it sits letterboxed.
-	float panelAspect = (float)nativeW / nativeH, imageAspect = (float)width / height;
-	float boxW = S(150), boxH = boxW / panelAspect;
-	ImVec2 p = ImGui::GetCursorScreenPos();
-	ImDrawList *dl = ImGui::GetWindowDrawList();
-	ImVec2 a(p.x, p.y + S(4)), b(a.x + boxW, a.y + boxH);
-	dl->AddRectFilled(a, b, ImGui::GetColorU32(ImVec4(c.accent.x, c.accent.y, c.accent.z, 0.10f)), S(3));
-	ImVec2 ia = a, ib = b;
-	if (imageAspect < panelAspect)
-	{
-		float iw = boxH * imageAspect;
-		ia.x += (boxW - iw) * 0.5f, ib.x = ia.x + iw;
-	}
-	else
-	{
-		float ih = boxW / imageAspect;
-		ia.y += (boxH - ih) * 0.5f, ib.y = ia.y + ih;
-	}
-	dl->AddRect(ia, ib, ImGui::GetColorU32(c.accent), S(2), 0, S(1.5f));
-	dl->AddRect(a, b, ImGui::GetColorU32(c.controlBorderStrong), S(3));
-	ImGui::Dummy(ImVec2(boxW, boxH + S(8)));
-	ImGui::SameLine(0, S(16));
-	ImGui::BeginGroup();
-	ImGui::PushTextWrapPos(0);
-	float stretch = panelAspect / imageAspect;
-	if (fabsf(stretch - 1) < 0.01f)
-		ImGui::TextColored(c.textSecondary, "Same shape as the panel: fills the screen with no stretching.");
-	else
-	{
-		ImGui::TextColored(c.textSecondary, "Stretched (full panel scaling): fills the screen. The image is %s %.0f%%.", stretch > 1 ? "widened" : "made taller", fabsf(stretch - 1) * 100);
-		if (imageAspect < panelAspect)
-			ImGui::TextColored(c.textSecondary, "Letterboxed (aspect ratio scaling): the outline. Black bars of about %d px left and right.", (int)lroundf((nativeW - nativeH * imageAspect) / 2));
-		else
-			ImGui::TextColored(c.textSecondary, "Letterboxed (aspect ratio scaling): the outline. Black bars of about %d px top and bottom.", (int)lroundf((nativeH - nativeW / imageAspect) / 2));
-		ImGui::TextColored(c.textDisabled, "Pick the scaling mode in the AMD or NVIDIA control panel.");
-	}
-	ImGui::PopTextWrapPos();
-	ImGui::EndGroup();
 	EndCard();
 }
 
@@ -619,7 +558,16 @@ void DrawScaledWorkspace()
 		ImGui::TableSetupColumn("extras", ImGuiTableColumnFlags_WidthStretch, 0.62f);
 		ImGui::TableNextRow();
 		ImGui::TableSetColumnIndex(0);
-		DrawListCard(ImMax(ImGui::GetContentRegionAvail().y - S(2), S(340)));
+		{
+			int rows = ImMax(List().GetCount(), 3);
+			float rowH = ImGui::GetTextLineHeight() + S(12);
+			float listH = rows * rowH + (rows - 1) * S(2) + S(8) + 2.0f;
+			float captionH = FontStrong->FontSize + style.ItemSpacing.y + S(4);
+			float wantH = S(24) + captionH + (ImGui::GetFrameHeight() + style.ItemSpacing.y) * 2 + listH + 2.0f;
+			float maxH = ImMax(ImGui::GetContentRegionAvail().y - S(2), S(240));
+			float cardH = Smooth(ImGui::GetID("##sre_list_h"), ImMin(wantH, maxH));
+			DrawListCard(cardH);
+		}
 		ImGui::TableSetColumnIndex(1);
 		DrawQuickAdd();
 		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (S(16) - style.ItemSpacing.y));
@@ -631,7 +579,7 @@ void DrawScaledWorkspace()
 	ImGui::PopStyleVar();
 	ImGui::EndChild();
 
-	switch (SaveFooter(ScaledDirtyCount(), "GPU", "Write every GPU's list to the registry (the original OK). Ctrl+S"))
+	switch (SaveFooter(ScaledDirtyCount(), "GPU", "SRE"))
 	{
 	case 1:
 		Load();

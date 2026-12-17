@@ -60,7 +60,9 @@ static void Bar(const char *label, int active, int front, int sync, int back, bo
 			continue;
 		dl->AddRectFilled(ImVec2(x, p.y), ImVec2(x + pw, p.y + h), ImGui::GetColorU32(part.col), 0);
 		ImGui::SetCursorScreenPos(ImVec2(x, p.y));
+		ImGui::PushID(label); // both bars have parts named "Front porch", "Sync", ...
 		ImGui::InvisibleButton(part.name, ImVec2(pw > 1 ? pw : 1, h));
+		ImGui::PopID();
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s: %d (%.1f%%)", part.name, part.v, 100.0f * part.v / total);
 		x += pw;
