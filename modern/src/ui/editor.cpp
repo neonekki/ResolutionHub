@@ -65,7 +65,7 @@ void DrawEditors()
 	ImGui::PushStyleColor(ImGuiCol_WindowBg, c.panel);
 	ImGui::PushStyleColor(ImGuiCol_Border, c.controlBorder);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, S(20)));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(10));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(16));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
 	ImGui::Begin("##editor_panel", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
 	ImDrawList *dl = ImGui::GetWindowDrawList();

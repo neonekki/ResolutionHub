@@ -293,7 +293,7 @@ bool ModelCombo(const char *id, int current, const TextGetter &getText, int *out
 			if (isSelected || hovered)
 			{
 				ImVec4 bg = isSelected ? (held ? c.activeFill : hovered ? c.listSelectedHover : c.listSelected) : (held ? c.activeFill : c.hoverFill);
-				dl->AddRectFilled(mn, mx, ImGui::GetColorU32(bg), S(4));
+				dl->AddRectFilled(mn, mx, ImGui::GetColorU32(bg), S(6));
 			}
 			if (isSelected)
 				dl->AddRectFilled(ImVec2(mn.x + S(1), mn.y + (rowH - S(16)) * 0.5f), ImVec2(mn.x + S(4), mn.y + (rowH + S(16)) * 0.5f), ImGui::GetColorU32(c.accent), S(2));
@@ -469,7 +469,7 @@ ListResult ListBox(const char *id, const std::vector<ListItem> &items, int *sele
 
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, c.inputBg);
 	ImGui::PushStyleColor(ImGuiCol_Border, c.controlBorder);
-	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, S(4));
+	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, S(8));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(4), S(4)));
 	ImGui::BeginDisabled(!enabled);
 	if (ImGui::BeginChild(id, size, ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding))
@@ -504,7 +504,7 @@ ListResult ListBox(const char *id, const std::vector<ListItem> &items, int *sele
 			if (isSelected || hovered)
 			{
 				ImVec4 bg = isSelected ? (held ? c.activeFill : hovered ? c.listSelectedHover : c.listSelected) : (held ? c.activeFill : c.hoverFill);
-				dl->AddRectFilled(mn, mx, ImGui::GetColorU32(bg), S(4));
+				dl->AddRectFilled(mn, mx, ImGui::GetColorU32(bg), S(6));
 			}
 			if (isSelected)
 				dl->AddRectFilled(ImVec2(mn.x + S(1), mn.y + (rowHeight - S(16)) * 0.5f), ImVec2(mn.x + S(4), mn.y + (rowHeight + S(16)) * 0.5f), ImGui::GetColorU32(c.accent), S(2));
@@ -693,7 +693,7 @@ bool BeginCard(const char *id, const char *caption, float height)
 	const Palette &c = Colors();
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
 	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
-	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, S(8));
+	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, S(14));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(16), S(12)));
 	bool open = ImGui::BeginChild(id, ImVec2(0, height), ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding | (height == 0 ? ImGuiChildFlags_AutoResizeY : 0));
 	// Frosted glass: blurred background + card tint, then the border on top.
@@ -703,7 +703,7 @@ bool BeginCard(const char *id, const char *caption, float height)
 	ImRect visible = ImGui::GetCurrentWindow()->OuterRectClipped;
 	dl->PushClipRect(visible.Min, visible.Max, false);
 	Glass(dl, a, b, c.card, S(8));
-	dl->AddRect(a, b, ImGui::GetColorU32(c.cardBorder), S(8));
+	dl->AddRect(a, b, ImGui::GetColorU32(c.cardBorder), S(14));
 	dl->PopClipRect();
 	if (open && caption && *caption)
 	{
@@ -720,6 +720,21 @@ void EndCard()
 	ImGui::EndChild();
 	ImGui::PopStyleVar(2);
 	ImGui::PopStyleColor(2);
+}
+
+void CenterBegin(const char *key)
+{
+	float w = ImGui::GetStateStorage()->GetFloat(ImGui::GetID(key), 0.0f);
+	float avail = ImGui::GetContentRegionAvail().x;
+	if (w > 0 && w < avail)
+		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + IM_ROUND((avail - w) * 0.5f));
+	ImGui::BeginGroup();
+}
+
+void CenterEnd(const char *key)
+{
+	ImGui::EndGroup();
+	ImGui::GetStateStorage()->SetFloat(ImGui::GetID(key), ImGui::GetItemRectSize().x);
 }
 
 } // namespace ui

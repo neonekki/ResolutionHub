@@ -261,7 +261,8 @@ float TileHeight(const char *what1, const char *what2, float innerW)
 }
 
 // One tool tile: icon, name, original-tool tag, description, divider, status and Open.
-bool Tile(const char *id, const char *icon, const char *name, const char *tag, const char *what, const std::string &status, bool warn, float height)
+bool Tile(const char *id, const char *icon, const char *name, const char *tag, const char *what, const std::string &status, bool warn, float height,
+          const char *action = "Open", const char *actionIcon = ICON_CHEVRON_R, const char *tip = nullptr)
 {
 	const Palette &c = Colors();
 	bool open = false;
@@ -278,7 +279,8 @@ bool Tile(const char *id, const char *icon, const char *name, const char *tag, c
 		ImGui::TextColored(c.accent, "%s", icon);
 		ImGui::SameLine(0, S(10));
 		ImGui::TextUnformatted(name);
-		Badge(tag);
+		if (tag)
+			Badge(tag);
 		ImGui::PopFont();
 
 		ImGui::SetCursorPos(ImVec2(padX, padY + FontSubtitle->FontSize + S(8)));
@@ -292,7 +294,7 @@ bool Tile(const char *id, const char *icon, const char *name, const char *tag, c
 		float divY = IM_ROUND(winPos.y + buttonY - S(10));
 		ImGui::GetWindowDrawList()->AddLine(ImVec2(winPos.x + padX, divY), ImVec2(winPos.x + rightX, divY), ImGui::GetColorU32(c.layerBorder));
 
-		float openW = ButtonWidth("Open", ICON_CHEVRON_R) + S(16);
+		float openW = ButtonWidth(action, actionIcon) + S(16);
 		std::string fullStatus = std::string(warn ? ICON_WARNING : ICON_CHECK) + "  " + status;
 		float statusMaxW = ImMax(S(40), innerW - openW - S(12));
 		bool statusCut = false;
@@ -303,7 +305,9 @@ bool Tile(const char *id, const char *icon, const char *name, const char *tag, c
 			ImGui::SetTooltip("%s", status.c_str());
 
 		ImGui::SetCursorPos(ImVec2(rightX - openW, buttonY));
-		open = AccentButton("Open", true, ICON_CHEVRON_R, openW);
+		open = AccentButton(action, true, actionIcon, openW);
+		if (tip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+			ImGui::SetTooltip("%s", tip);
 	}
 	EndCard();
 	return open;
@@ -466,6 +470,41 @@ void DrawHomePage()
 		ImGui::TableSetColumnIndex(1);
 		if (Tile("##tile_scaled", ICON_CALC, "Scaled resolutions", "SRE", scaledWhat, scaledStatus, dirtyGpus > 0, tileH))
 			app.ws = WsScaled;
+		ImGui::EndTable();
+	}
+	ImGui::PopStyleVar();
+
+	// Section 3: the driver tools and Settings, so Home reaches them without the footer.
+	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (S(24) - style.ItemSpacing.y));
+	ImGui::PushFont(FontSubtitle);
+	ImGui::TextUnformatted("Quick actions");
+	ImGui::PopFont();
+	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (S(12) - style.ItemSpacing.y));
+
+	const char *restartWhat = "Restarts the graphics driver so saved changes apply. Screens go black for a few seconds.";
+	const char *resetWhat = "Removes every monitor override. Use it when a display stays black or looks wrong.";
+	const char *settingsWhat = "Theme, Mica backdrop, animated background, auto-revert time and update check.";
+	const float quickInnerW = ImMax(S(100), (width - gap * 2) / 3.0f - S(32));
+	const float quickH = ImMax(TileHeight(restartWhat, resetWhat, quickInnerW), TileHeight(settingsWhat, settingsWhat, quickInnerW));
+	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(gap * 0.5f, 0.0f));
+	if (ImGui::BeginTable("##quick_row", 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoPadOuterX))
+	{
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(0);
+		if (Tile("##tile_restart", ICON_RESTART, "Restart driver", "restart64", restartWhat, dirtyDisplays || dirtyGpus ? "Save changes first" : "Nothing unsaved", dirtyDisplays || dirtyGpus,
+		         quickH, "Restart", ICON_RESTART, "restart64.exe"))
+		{
+			if (dirtyDisplays || dirtyGpus)
+				Toast("Unsaved changes are not applied by a restart. Save first.", true);
+			RunTool(L"--restart");
+		}
+		ImGui::TableSetColumnIndex(1);
+		if (Tile("##tile_reset", ICON_REPAIR, "Reset all", "reset-all", resetWhat, "Scaled resolutions stay", false, quickH, "Reset", ICON_REPAIR,
+		         "reset-all.exe\nRemoves the monitor overrides of every display. Scaled resolutions are not touched."))
+			RunTool(L"--reset-all");
+		ImGui::TableSetColumnIndex(2);
+		if (Tile("##tile_settings", ICON_SETTINGS, "Settings", nullptr, settingsWhat, Format("Auto-revert after %d s", app.settings.autoRevertSeconds), false, quickH))
+			OpenSettings();
 		ImGui::EndTable();
 	}
 	ImGui::PopStyleVar();

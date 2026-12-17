@@ -94,4 +94,8 @@ inline ImVec4 Lerp(const ImVec4 &a, const ImVec4 &b, float t) { return ImVec4(a.
 void Badge(const char *text);
 inline void AdvancedBadge() { Badge("Advanced"); }
 
+// Centers one row of items in the content region, using the row's width from the last frame.
+void CenterBegin(const char *key);
+void CenterEnd(const char *key);
+
 } // namespace ui

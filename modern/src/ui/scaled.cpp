@@ -490,39 +490,21 @@ void DrawScaledWorkspace()
 	// Header: GPU name and state on the left, file and edit actions aligned flush right (wrapping cleanly when narrow).
 	const SRE::Gpu &gpu = Gpu();
 	const ImGuiStyle &style = ImGui::GetStyle();
-	const float startX = ImGui::GetCursorPosX();
-	const float headerY = ImGui::GetCursorPosY();
-	const float availW = ImGui::GetContentRegionAvail().x;
 	std::string gpuName = Narrow(gpu.GetName());
 	int added = 0;
 	SRE::Resolution r;
 	for (int i = 0; List().Get(i, r); i++)
 		added += r.added;
-	std::string subtitle = Format("%s  \xc2\xb7  %s  \xc2\xb7  %d resolutions, %d added", TypeName(gpu), gpu.IsActive() ? "Active" : "Not active", List().GetCount(), added);
-
-	ImGui::PushFont(FontTitle);
-	ImGui::TextUnformatted(gpuName.c_str());
-	ImGui::PopFont();
-	ImGui::SetCursorPosY(ImGui::GetCursorPosY() - S(4));
-	ImGui::TextColored(c.textSecondary, "%s", subtitle.c_str());
-	const float headerBottom = ImGui::GetCursorPosY() - style.ItemSpacing.y;
+	std::string counts = Format("%d resolutions, %d added", List().GetCount(), added);
 
 	std::string paste;
 	bool canPaste = CanPaste(paste);
 	ListHistory &h = history[current];
-	const float sp = style.ItemSpacing.x;
 	const float side = ImGui::GetFrameHeight();
 	const float importW = ButtonWidth("Import", ICON_OPEN);
 	const float exportW = ButtonWidth("Export", ICON_EXPORT);
 	const float divGap = S(16);
-	const float actionsW = importW + sp + exportW + divGap + side * 4.0f + sp * 3.0f;
-	const float titleW = FontTitle->CalcTextSizeA(FontTitle->FontSize, FLT_MAX, 0.0f, gpuName.c_str()).x;
-	const float subW = FontBody->CalcTextSizeA(FontBody->FontSize, FLT_MAX, 0.0f, subtitle.c_str()).x;
-	const bool inlineActions = ImMax(titleW, subW) + S(20) + actionsW <= availW;
-
-	const float actionsX = inlineActions ? (ImGui::GetContentRegionMax().x - actionsW) : startX;
-	const float actionsY = inlineActions ? IM_ROUND(headerY + ImMax(0.0f, (headerBottom - headerY - side) * 0.5f)) : (headerBottom + S(8));
-	ImGui::SetCursorPos(ImVec2(actionsX, actionsY));
+	CenterBegin("##sre_actions");
 	if (Button("Import", true, ICON_OPEN, importW))
 		Import();
 	ImGui::SameLine();
@@ -544,8 +526,12 @@ void DrawScaledWorkspace()
 	ImGui::SameLine();
 	if (IconButton("redo", ICON_REDO, "Redo (Ctrl+Y)", !h.redo.empty()))
 		Redo();
-
-	ImGui::SetCursorPos(ImVec2(startX, ImMax(headerBottom, actionsY + side) + S(14)));
+	float div2X = IM_ROUND(ImGui::GetItemRectMax().x + divGap * 0.5f);
+	ImGui::GetWindowDrawList()->AddLine(ImVec2(div2X, divTop), ImVec2(div2X, divTop + S(16)), ImGui::GetColorU32(c.layerBorder));
+	ImGui::SameLine(0, divGap);
+	ImGui::TextColored(c.textSecondary, "%s", counts.c_str());
+	CenterEnd("##sre_actions");
+	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(6));
 
 	float footer = S(12) + ImGui::GetFrameHeight();
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));

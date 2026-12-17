@@ -42,7 +42,7 @@ Every function of CRU 1.5.3 and SRE 1.0 is kept: detailed and standard resolutio
 
 | Tab | Replaces | What you edit |
 |---|---|---|
-| Home | | Live info for every display and quick access to the tools |
+| Home | | Live info for every display, both workspaces, and quick actions: Restart driver, Reset all, Settings |
 | Monitors `CRU` | Custom Resolution Utility 1.5.3 | Each monitor's EDID override |
 | Scaled resolutions `SRE` | Scaled Resolution Editor 1.0 | The resolutions the AMD or NVIDIA driver scales to your native panel |
 
