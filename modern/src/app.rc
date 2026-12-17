@@ -1,0 +1,14 @@
+// One resource script for the merged exe: icon, manifest, and the original helper dialogs.
+#include <windows.h>
+#include <tchar.h>
+
+1 ICON "../res/ResolutionHub.ico"
+1 RT_MANIFEST "app.manifest"
+
+// restart.exe dialogs (IDD_RESTART, IDD_RECOVERY)
+#include "../../restart/restart/resource.rc"
+
+// edid-installer dialog (IDD_DIALOG); its resource.h shares the RESOURCE_H guard
+#undef RESOURCE_H
+#undef TITLE
+#include "../../edid-installer/edid-installer/dialog.rc"

@@ -1,0 +1,9 @@
+# Build output
+modern/build/
+*.obj
+*.pdb
+*.ilk
+*.exe
+# Local planning notes
+MODERN_SPEC.md
+RESOLUTIONHUB_SPEC.md
