@@ -2,7 +2,7 @@
 #pragma once
 #include <string>
 
-#define CRU_MODERN_VERSION "2.1.0" // ResolutionHub version
+#define CRU_MODERN_VERSION "2.1.1" // ResolutionHub version
 
 namespace update {
 // Starts a background request for https://api.github.com/repos/<repo>/releases/latest.
