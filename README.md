@@ -17,7 +17,7 @@ CRU, SRE and their helper tools in one fast, portable 64-bit exe.</p>
 
 ## Download
 
-1. Get `ResolutionHub.exe` from the [latest release](https://github.com/neonekki/ResolutionHub/releases/latest).
+1. Download just `ResolutionHub.exe` from the [latest release](https://github.com/neonekki/ResolutionHub/releases/latest).
 2. Run it. It asks for administrator rights, like CRU.
 
 No installer, no DLLs, no runtime. Nothing runs in the background: no tray icon, no service, no startup entry.
@@ -27,7 +27,7 @@ No installer, no DLLs, no runtime. Nothing runs in the background: no tray icon,
 | | CRU + SRE | ResolutionHub |
 |---|---|---|
 | Programs | CRU, SRE, restart, restart64, reset-all, EDID installer | One `ResolutionHub.exe` |
-| Interface | Classic Win32 dialogs, fixed size, no DPI scaling | Resizable, DPI aware, dark OLED theme, custom title bar |
+| Interface | Classic Win32 dialogs, fixed size, no DPI scaling | Resizable, DPI aware, light, dark and OLED themes, custom title bar |
 | Safety net | Restart the driver and hope | Save and restart reverts after 15 s unless you press Keep |
 | Undo | None | Ctrl+Z and Ctrl+Y per monitor and per GPU |
 | Display info | None | Live mode, refresh, bit depth, HDR, GPU and VRR range per display |
@@ -40,7 +40,7 @@ Every function of CRU 1.5.3 and SRE 1.0 is kept: detailed and standard resolutio
 
 ## Workspaces
 
-| Tab | Replaces | What you edit |
+| Page | Replaces | What you edit |
 |---|---|---|
 | Home | | Live info for every display, both workspaces, and quick actions: Restart driver, Reset all, Settings |
 | Monitors `CRU` | Custom Resolution Utility 1.5.3 | Each monitor's EDID override |
@@ -54,7 +54,7 @@ The bottom bar keeps CRU's familiar actions: Restart driver, Reset all, Cancel, 
 - Disconnected monitors are hidden by default. A "Show disconnected" toggle brings them back.
 - Advanced section for Monitors: raw EDID hex view with diff, EDID installer page, timing preview with an HDMI and DisplayPort bandwidth check.
 - Quick-add buttons for common scaled resolutions, with a preview of stretched or letterboxed output.
-- Themes: OLED black (pure #000000), Windows gray and Light. Optional Mica backdrop and animated background.
+- Themes: System (follows Windows), Light, Dark and OLED black (pure #000000). Optional Mica backdrop in Light and Dark, optional animated background in OLED.
 - Optional update check against GitHub releases, off until enabled in Settings.
 
 ## Command line
