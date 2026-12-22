@@ -149,13 +149,22 @@ void Refresh()
 {
 	displays.clear();
 	UINT32 pathCount = 0, modeCount = 0;
-	if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) != ERROR_SUCCESS)
-		return;
-	std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
-	std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
-	if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount, modes.data(), nullptr) != ERROR_SUCCESS)
+	std::vector<DISPLAYCONFIG_PATH_INFO> paths;
+	std::vector<DISPLAYCONFIG_MODE_INFO> modes;
+	LONG status = ERROR_INSUFFICIENT_BUFFER;
+	// The counts can grow between the two calls while displays come back after a driver restart.
+	for (int attempt = 0; attempt < 5 && status == ERROR_INSUFFICIENT_BUFFER; attempt++)
+	{
+		if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) != ERROR_SUCCESS)
+			return;
+		paths.resize(pathCount);
+		modes.resize(modeCount);
+		status = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount, modes.data(), nullptr);
+	}
+	if (status != ERROR_SUCCESS)
 		return;
 	paths.resize(pathCount);
+	modes.resize(modeCount);
 
 	// GPU names by adapter LUID, from DXGI.
 	std::vector<std::pair<LUID, std::string>> gpus;
@@ -163,7 +172,7 @@ void Refresh()
 	if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
 	{
 		IDXGIAdapter1 *adapter;
-		for (UINT a = 0; factory->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; a++)
+		for (UINT a = 0; SUCCEEDED(factory->EnumAdapters1(a, &adapter)); a++)
 		{
 			DXGI_ADAPTER_DESC1 desc;
 			adapter->GetDesc1(&desc);
@@ -202,7 +211,7 @@ void Refresh()
 		if (DisplayConfigGetDeviceInfo(&color.header) == ERROR_SUCCESS)
 		{
 			d.hdrSupported = color.advancedColorSupported;
-			d.hdrOn = color.advancedColorEnabled;
+			d.hdrOn = color.advancedColorEnabled && !color.wideColorEnforced; // wide color without HDR also counts as "advanced"
 			d.bitsPerColor = color.bitsPerColorChannel;
 			const char *formats[] = {"RGB", "YCbCr 4:4:4", "YCbCr 4:2:2", "YCbCr 4:2:0", "Intensity"};
 			d.colorFormat = color.colorEncoding <= 4 ? formats[color.colorEncoding] : "";

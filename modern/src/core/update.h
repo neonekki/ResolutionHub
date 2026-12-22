@@ -6,8 +6,11 @@
 
 namespace update {
 // Starts a background request for https://api.github.com/repos/<repo>/releases/latest.
-void Start(const std::string &repo);
-// Empty until the request finishes; then the latest tag if it differs from this version.
+// announce: also report "up to date" and failures through TakeMessage.
+void Start(const std::string &repo, bool announce = false);
+bool IsNewer(const std::string &tag, const std::string &current); // compares version numbers
+std::string TakeMessage(); // result of an announced check, once
+// Empty until the request finishes; then the latest tag if it is newer than this version.
 std::string NewerTag();
 std::string ReleaseUrl();
 } // namespace update

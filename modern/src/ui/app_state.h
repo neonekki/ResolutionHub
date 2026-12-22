@@ -42,7 +42,7 @@ struct AppState
 	bool showDisconnected = false; // Monitors device bar lists inactive displays too
 	Page page = PageResolutions;
 	std::vector<Snapshot> saved;     // registry state of each display (at load / after save)
-	std::vector<bool> savedOverride; // display had an override in the registry at load
+	std::vector<std::string> keys;   // registry ID and instance per display; positions change between loads
 	std::vector<History> history;
 	store::Settings settings;
 
@@ -70,7 +70,8 @@ void SaveAndRestart();
 
 // After any successful save: ask to restart the driver (or restart now) with auto-revert.
 // `revert` writes the previous state back; the flow restarts the driver again after it.
-void AskRestart(std::function<void()> revert, bool restartNow);
+// It returns false when that failed.
+void AskRestart(std::function<bool()> revert, bool restartNow);
 
 // Shared top bar parts (main_view.cpp).
 // A selectable card in a workspace's device bar (a monitor or a GPU).

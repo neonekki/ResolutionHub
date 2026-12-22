@@ -14,6 +14,9 @@
 #include <string>
 #include <vector>
 #include "core/edid_file.h"
+#include "core/registry_backup.h"
+#include "core/storage.h"
+#include "core/update.h"
 #include "tools/tools.h"
 #include "ui/app.h"
 #include "ui/timing_view.h"
@@ -52,6 +55,9 @@ static int SelfTest()
 	// 1080p60 CTA (148.5 MHz) fits HDMI 1.4 at 8 bpc but not at 12 bpc; 4K120 needs HDMI 2.1.
 	ok &= ui::LinkFits(ui::Links[0], 148.5, 8) && !ui::LinkFits(ui::Links[0], 297.0, 12);
 	ok &= !ui::LinkFits(ui::Links[1], 1188.0, 8) && ui::LinkFits(ui::Links[2], 1188.0, 8);
+	ok &= regbackup::SelfTest();
+	ok &= update::IsNewer("v2.10.0", "2.9.1") && !update::IsNewer("2.0.1", "2.1.0") && !update::IsNewer("v2.1.0", "2.1.0");
+	ok &= store::SafeFileName("nul") == "_nul" && store::SafeFileName("a/b.") == "ab";
 	return ok ? 0 : 1;
 }
 
@@ -74,6 +80,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, wchar_t *, int show)
 
 	if (arg == L"--restart")
 		return RunRestart(instance, rest);
+	if (arg == L"--restart-silent") // used by the app for save and auto-revert
+		return RunRestartSilent();
 	if (arg == L"--reset-all")
 		return RunResetAll(instance, rest);
 	if ((arg == L"--install-edid" || arg == L"--reset-edid") && argc > 2)

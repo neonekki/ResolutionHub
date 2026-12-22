@@ -12,6 +12,9 @@ void AppFrame();         // build the UI for one frame
 bool AppAnimating();     // true while something needs continuous frames
 bool AppRequestClose();  // false keeps the window open (unsaved changes prompt)
 void AppShutdown();
+void AppTick();            // restart and auto-revert logic; runs even while minimized or without a D3D device
+void AppDisplaysChanged(); // Windows changed a display mode or a monitor was plugged in or out
+void AppSessionEnding();   // Windows is shutting down: undo a save that was never confirmed
 
 // Custom title bar: the app draws it in the top AppCaptionHeight() pixels of the client area.
 // The window reports the caption buttons to Windows (snap layouts on maximize) and tracks them.

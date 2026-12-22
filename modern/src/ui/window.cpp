@@ -21,6 +21,7 @@ namespace {
 
 HWND window;
 ID3D11Device *device;
+bool deviceReady; // device and its ImGui backend are usable
 ID3D11DeviceContext *context;
 IDXGISwapChain1 *swapChain;
 ID3D11RenderTargetView *target;
@@ -244,16 +245,15 @@ void DestroyDevice()
 
 bool RecreateDevice()
 {
-	ImGui_ImplDX11_Shutdown();
+	if (deviceReady)
+		ImGui_ImplDX11_Shutdown();
+	deviceReady = false;
 	DestroyDevice();
-	for (int attempt = 0; attempt < 50; attempt++)
-	{
-		if (CreateDevice())
-			return ImGui_ImplDX11_Init(device, context);
-		DestroyDevice();
-		Sleep(200); // driver still restarting
-	}
-	return false;
+	if (CreateDevice())
+		deviceReady = ImGui_ImplDX11_Init(device, context);
+	else
+		DestroyDevice(); // driver still restarting; the main loop tries again
+	return deviceReady;
 }
 
 void Resize(UINT w, UINT h)
@@ -382,6 +382,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 	case WM_DWMCOLORIZATIONCOLORCHANGED:
 		ui::ApplyTheme(dpiScale);
 		break;
+	case WM_DISPLAYCHANGE:
+		AppDisplaysChanged();
+		break;
+	case WM_ENDSESSION:
+		if (wParam)
+			AppSessionEnding();
+		return 0;
 	case WM_CLOSE:
 		if (!AppRequestClose())
 			return 0;
@@ -459,7 +466,7 @@ int RunGui(HINSTANCE instance, int show)
 		return 1;
 	}
 	ImGui_ImplWin32_Init(window);
-	ImGui_ImplDX11_Init(device, context);
+	deviceReady = ImGui_ImplDX11_Init(device, context);
 	ui::BuildFonts(dpiScale);
 	ui::ApplyTheme(dpiScale);
 
@@ -485,9 +492,15 @@ int RunGui(HINSTANCE instance, int show)
 		}
 		if (!running)
 			break;
+		AppTick();
 		if (IsIconic(window))
 		{
 			Sleep(50);
+			continue;
+		}
+		if (!deviceReady && !RecreateDevice())
+		{
+			Sleep(200);
 			continue;
 		}
 
@@ -517,13 +530,14 @@ int RunGui(HINSTANCE instance, int show)
 			ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 		}
 		HRESULT hr = swapChain ? swapChain->Present(1, 0) : DXGI_ERROR_DEVICE_REMOVED;
-		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
+		if (FAILED(hr))
 			RecreateDevice();
 		idleFrames++;
 	}
 
 	AppShutdown();
-	ImGui_ImplDX11_Shutdown();
+	if (deviceReady)
+		ImGui_ImplDX11_Shutdown();
 	ImGui_ImplWin32_Shutdown();
 	ImGui::DestroyContext();
 	DestroyDevice();

@@ -7,6 +7,7 @@
 #include "app.h"
 #include "app_state.h"
 #include "core/display_info.h"
+#include "core/registry_backup.h"
 #include "core/update.h"
 #include "background.h"
 #include "dialogs.h"
@@ -34,17 +35,19 @@ enum Flow
 {
 	FlowNone,
 	FlowAskRestart,  // "Saved. Restart now?"
-	FlowRestarting,  // child "CRU --restart /q" running, then countdown
+	FlowRestarting,  // child "--restart-silent" running, then countdown
 	FlowCountdown,   // "Keep these settings?"
 	FlowReverting,   // restoring previous registry state and restarting again
 	FlowToolRunning, // restart / reset-all / installer child with its own UI
 };
 Flow flow = FlowNone;
 HANDLE child;
-double countdownAt;
-std::function<void()> revertFn; // set by the save that started the restart
-std::vector<Snapshot> beforeSave;
-std::vector<bool> beforeSaveOverride;
+ULONGLONG countdownAt;
+bool restartFailed, revertFailed;
+std::function<bool()> revertFn; // set by the save that started the restart
+std::vector<regbackup::Entry> beforeSave;
+bool reloadPending;   // the list is older than the registry (a reload after a save failed)
+bool displaysChanged; // set by the window, handled in the next frame that is free
 
 HANDLE RunSelf(const std::wstring &args)
 {
@@ -59,12 +62,14 @@ HANDLE RunSelf(const std::wstring &args)
 	return pi.hProcess;
 }
 
-bool ChildDone()
+bool ChildDone(DWORD *exitCode = nullptr)
 {
 	if (!child)
 		return true;
 	if (WaitForSingleObject(child, 0) != WAIT_OBJECT_0)
 		return false;
+	if (exitCode)
+		GetExitCodeProcess(child, exitCode);
 	CloseHandle(child);
 	child = nullptr;
 	return true;
@@ -89,14 +94,24 @@ void TakeSaved()
 {
 	int count = state.list->GetCount();
 	state.saved.assign(count, Snapshot());
-	state.savedOverride.assign(count, false);
 	for (int i = 0; i < count; i++)
 	{
 		state.list->Get(i)->GetSnapshot(state.saved[i]);
-		state.savedOverride[i] = state.list->Get(i)->IsOverride();
 	}
-	if ((int)state.history.size() != count)
-		state.history.assign(count, History());
+	std::vector<std::string> keys;
+	std::vector<History> history(count);
+	for (int i = 0; i < count; i++)
+	{
+		char device[TEXTSIZE] = "", instance[TEXTSIZE] = "";
+		state.list->Get(i)->GetDeviceID(device, TEXTSIZE);
+		state.list->Get(i)->GetInstanceID(instance, TEXTSIZE);
+		keys.push_back(std::string(device) + "\\" + instance);
+		for (size_t old = 0; old < state.keys.size(); old++)
+			if (state.keys[old] == keys[i])
+				history[i] = state.history[old];
+	}
+	state.keys = keys;
+	state.history = history;
 	for (History &h : state.history)
 		h.init = false; // re-baseline; undo entries stay usable
 }
@@ -168,17 +183,21 @@ bool Reload()
 	}
 	(void)state.list.release();
 	state.list = std::move(fresh);
-	if (state.current >= state.list->GetCount())
-		state.current = 0;
+	std::string selected = state.keys[state.current];
 	detailedSel = standardSel = extensionSel = -1;
 	TakeSaved();
+	state.current = 0;
+	for (int i = 0; i < (int)state.keys.size(); i++)
+		if (state.keys[i] == selected)
+			state.current = i;
+	reloadPending = false;
 	return true;
 }
 
-static void RevertMonitors();
+static bool RevertMonitors();
 static void StartRestart(Flow next);
 
-void AskRestart(std::function<void()> revert, bool restartNow)
+void AskRestart(std::function<bool()> revert, bool restartNow)
 {
 	revertFn = std::move(revert);
 	flow = FlowAskRestart;
@@ -186,28 +205,39 @@ void AskRestart(std::function<void()> revert, bool restartNow)
 		StartRestart(FlowRestarting);
 }
 
+// Writes every display, all or nothing. Returns an error text, empty on success.
+static std::string WriteMonitors()
+{
+	if (!regbackup::Capture(beforeSave))
+		return "Could not back up the current settings, so nothing was saved.";
+	if (state.list->Save())
+		return "";
+	return regbackup::Restore(beforeSave) ? "Saving failed. Nothing was changed, and your edits are still here."
+	                                      : "Saving failed, and some displays may be partly saved. Reset all removes every override.";
+}
+
 bool SaveAll()
 {
-	bool changed = state.AnyDirty();
-	beforeSave = state.saved;
-	beforeSaveOverride = state.savedOverride;
-	bool ok = state.list->Save();
-	Reload();
-	if (!ok)
+	if (!state.AnyDirty())
 	{
-		Toast("An error occurred while saving. Not all changes were saved.", true);
+		Toast("No changes to save.");
+		return true;
+	}
+	std::string error = WriteMonitors();
+	if (!error.empty())
+	{
+		Toast(error, true);
 		return false;
 	}
-	if (changed)
-		AskRestart(RevertMonitors, false);
-	else
-		Toast("No changes to save.");
+	reloadPending = true;
+	Reload();
+	AskRestart(RevertMonitors, false);
 	return true;
 }
 
 static void StartRestart(Flow next)
 {
-	child = RunSelf(L"--restart /q");
+	child = RunSelf(L"--restart-silent");
 	if (!child)
 	{
 		Toast("Failed to start the driver restart.", true);
@@ -225,26 +255,15 @@ void SaveAndRestart()
 
 static void Revert()
 {
-	if (revertFn)
-		revertFn();
+	revertFailed = revertFn && !revertFn();
 	StartRestart(FlowReverting);
 }
 
-static void RevertMonitors()
+static bool RevertMonitors()
 {
-	for (int i = 0; i < state.list->GetCount() && i < (int)beforeSave.size(); i++)
-	{
-		DisplayClass *d = state.list->Get(i);
-		if (SameSnapshot(state.saved[i], beforeSave[i]))
-			continue; // not touched by the save being reverted
-		if (!beforeSaveOverride[i])
-			d->DisplayDelete(); // there was no override before: remove the new one
-		else
-			d->SetSnapshot(beforeSave[i]);
-	}
-	if (!state.list->Save())
-		Toast("Revert failed. Use Reset all, or load a profile.", true);
-	Reload();
+	bool ok = regbackup::Restore(beforeSave);
+	reloadPending = true; // the driver restart that follows reloads the list
+	return ok;
 }
 
 //---------------------------------------------------------------------------
@@ -519,7 +538,7 @@ void OpenMonitor(const std::string &edidId)
 {
 	state.ws = WsMonitors;
 	for (int i = 0; i < state.list->GetCount(); i++)
-		if (_strnicmp(state.DisplayName(i, false).c_str(), edidId.c_str(), edidId.size()) == 0 && state.list->Get(i)->IsActive())
+		if (_stricmp(state.keys[i].substr(0, state.keys[i].find('\\')).c_str(), edidId.c_str()) == 0 && state.list->Get(i)->IsActive())
 		{
 			if (state.current != i)
 				detailedSel = standardSel = extensionSel = -1;
@@ -1190,29 +1209,13 @@ static void DrawFlow()
 		BeginFlowDialog(flow == FlowReverting ? "Reverting..." : "Restarting graphics driver...");
 		ImGui::TextColored(c.textSecondary, "The screen may flicker or go black for a few seconds.");
 		EndFlowDialog();
-		if (ChildDone())
-		{
-			if (flow == FlowRestarting)
-			{
-				flow = FlowCountdown;
-				countdownAt = ImGui::GetTime();
-			}
-			else
-			{
-				flow = FlowNone;
-				Toast("Previous settings restored.");
-			}
-			if (!state.AnyDirty())
-				Reload();
-			if (!ScaledDirty())
-				ScaledReload();
-			info::Refresh();
-		}
-		break;
+		break; // AppTick waits for the restart
 	case FlowCountdown:
 	{
-		double left = state.settings.autoRevertSeconds - (ImGui::GetTime() - countdownAt);
+		double left = ImMax(0.0, state.settings.autoRevertSeconds - (GetTickCount64() - countdownAt) / 1000.0);
 		BeginFlowDialog("Keep these display settings?");
+		if (restartFailed)
+			ImGui::TextWrapped("The graphics driver did not restart. The changes are saved, but they need a reboot to apply.");
 		ImGui::TextWrapped("Reverting to the previous settings in %d seconds.", (int)left + 1);
 		ImGui::ProgressBar((float)(left / state.settings.autoRevertSeconds), ImVec2(-FLT_MIN, S(4)), "");
 		ImGui::Spacing();
@@ -1225,7 +1228,7 @@ static void DrawFlow()
 			flow = FlowNone;
 			Toast("Settings kept.");
 		}
-		else if (revert || left <= 0)
+		else if (revert) // AppTick reverts when the time is up
 			Revert();
 		break;
 	}
@@ -1239,7 +1242,7 @@ static void DrawFlow()
 			info::Refresh();
 			if (!ScaledDirty())
 				ScaledReload();
-			if (!state.AnyDirty())
+			if (reloadPending || !state.AnyDirty())
 				Reload();
 			else
 				Toast("The registry changed. Discard to reload, or Save to overwrite it.", true);
@@ -1319,10 +1322,16 @@ bool AppRequestClose()
 	switch (MessageBoxW(AppWindow(), L"Save changes before closing?", L"ResolutionHub", MB_YESNOCANCEL | MB_ICONQUESTION))
 	{
 	case IDYES:
-		if (state.AnyDirty() && !state.list->Save())
+		if (state.AnyDirty())
 		{
-			MessageBoxW(AppWindow(), L"An error occurred while saving. Not all changes were saved.", L"Error", MB_ICONERROR);
-			return false;
+			std::string error = WriteMonitors();
+			if (!error.empty())
+			{
+				MessageBoxW(AppWindow(), Wide(error).c_str(), L"Error", MB_ICONERROR);
+				return false;
+			}
+			if (ScaledDirty()) // the window stays open if that save fails
+				reloadPending = true, Reload();
 		}
 		return !ScaledDirty() || ScaledSave();
 	case IDNO:
@@ -1333,10 +1342,64 @@ bool AppRequestClose()
 
 void AppShutdown() {}
 
+void AppTick()
+{
+	if (flow == FlowRestarting || flow == FlowReverting)
+	{
+		DWORD exitCode = 0;
+		if (!ChildDone(&exitCode))
+			return;
+		if (flow == FlowRestarting)
+		{
+			flow = FlowCountdown; // also after a failed restart: going back is the safe default
+			restartFailed = exitCode != 0;
+			countdownAt = GetTickCount64();
+		}
+		else
+		{
+			flow = FlowNone;
+			if (revertFailed)
+				Toast("Revert failed. Use Reset all for monitors, or Default for scaled resolutions.", true);
+			else if (exitCode != 0)
+				Toast("Previous settings restored, but the driver did not restart. Reboot to apply them.", true);
+			else
+				Toast("Previous settings restored.");
+		}
+		if (reloadPending || !state.AnyDirty())
+			Reload();
+		if (!ScaledDirty())
+			ScaledReload();
+		info::Refresh();
+	}
+	else if (flow == FlowCountdown && GetTickCount64() - countdownAt >= state.settings.autoRevertSeconds * 1000ULL)
+		Revert();
+}
+
+void AppDisplaysChanged() { displaysChanged = true; }
+
+void AppSessionEnding()
+{
+	if ((flow == FlowRestarting || flow == FlowCountdown) && revertFn)
+	{
+		revertFn();
+		flow = FlowNone;
+	}
+}
+
 void AppFrame()
 {
 	const Palette &c = Colors();
 	ImGuiViewport *vp = ImGui::GetMainViewport();
+	if (displaysChanged && flow == FlowNone && !EditorOpen())
+	{
+		displaysChanged = false;
+		info::Refresh();
+		if (!state.AnyDirty())
+			Reload();
+	}
+	std::string message = update::TakeMessage();
+	if (!message.empty())
+		Toast(message);
 	DisplayClass *d = state.D();
 	bool enabled = d->DisplayDeletePossible();
 

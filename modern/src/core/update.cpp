@@ -1,15 +1,16 @@
 #include "update.h"
 #include <windows.h>
 #include <winhttp.h>
-#include <atomic>
+#include <algorithm>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include "ui/app.h"
 
 namespace update {
 
 static std::mutex lock;
-static std::string newer, url;
+static std::string newer, url, message;
 
 static std::string Get(const std::wstring &path)
 {
@@ -42,26 +43,60 @@ static std::string JsonString(const std::string &json, const char *key)
 	return end == std::string::npos ? "" : json.substr(at + 1, end - at - 1);
 }
 
-void Start(const std::string &repo)
+bool IsNewer(const std::string &tag, const std::string &current)
 {
+	const char *a = tag.c_str(), *b = current.c_str();
+	while (*a && !isdigit((unsigned char)*a))
+		a++;
+	for (int part = 0; part < 4; part++)
+	{
+		char *endA, *endB;
+		unsigned long x = strtoul(a, &endA, 10), y = strtoul(b, &endB, 10);
+		if (x != y)
+			return x > y;
+		a = *endA == '.' ? endA + 1 : "";
+		b = *endB == '.' ? endB + 1 : "";
+	}
+	return false;
+}
+
+static void SetMessage(const std::string &text)
+{
+	std::lock_guard<std::mutex> guard(lock);
+	message = text;
+}
+
+std::string TakeMessage()
+{
+	std::lock_guard<std::mutex> guard(lock);
+	return std::exchange(message, "");
+}
+
+void Start(const std::string &repo, bool announce)
+{
+	bool valid = std::count(repo.begin(), repo.end(), '/') == 1 && repo.front() != '/' && repo.back() != '/';
 	// Only owner/name characters reach the URL path.
 	for (char c : repo)
 		if (!isalnum((unsigned char)c) && !strchr("-_./", c))
-			return;
-	if (repo.empty() || repo.find('/') == std::string::npos)
+			valid = false;
+	if (!valid)
+	{
+		if (announce)
+			SetMessage("Enter the repository as owner/name.");
 		return;
-	std::thread([repo] {
+	}
+	std::thread([repo, announce] {
 		std::wstring path = L"/repos/" + std::wstring(repo.begin(), repo.end()) + L"/releases/latest";
 		std::string json = Get(path);
 		std::string tag = JsonString(json, "tag_name");
-		std::string link = JsonString(json, "html_url");
-		std::string current = CRU_MODERN_VERSION;
-		if (!tag.empty() && tag != current && tag != "v" + current)
+		if (IsNewer(tag, CRU_MODERN_VERSION))
 		{
 			std::lock_guard<std::mutex> guard(lock);
 			newer = tag;
-			url = link;
+			url = "https://github.com/" + repo + "/releases/latest";
 		}
+		else if (announce)
+			SetMessage(tag.empty() ? "Update check failed. No connection, or no public release in that repository." : "ResolutionHub is up to date.");
 		AppWake();
 	}).detach();
 }

@@ -65,6 +65,8 @@ static void CopyHex(const unsigned char *data, int size)
 	Toast("EDID copied as hex.");
 }
 
+static std::vector<unsigned char> CurrentBytes(bool saved);
+
 void DrawRawPage()
 {
 	AppState &app = App();
@@ -83,24 +85,7 @@ void DrawRawPage()
 			source = value;
 			app.compare.clear();
 			app.compareName.clear();
-			if (source == 1)
-			{
-				app.compare.resize(MAX_EDID_BLOCKS * 128);
-				app.compare.resize(app.D()->GetActiveEDID(app.compare.data()));
-				app.compareName = "monitor EDID";
-			}
-			else if (source == 2)
-			{
-				// Export path of the saved snapshot, restoring the edits afterwards.
-				Snapshot now;
-				app.D()->GetSnapshot(now);
-				app.D()->SetSnapshot(app.saved[app.current]);
-				app.compare.resize(MAX_EDID_BLOCKS * 128);
-				app.compare.resize(app.D()->GetEDID(app.compare.data()));
-				app.D()->SetSnapshot(now);
-				app.compareName = "saved state";
-			}
-			else if (source == 3)
+			if (source == 3)
 			{
 				std::string path;
 				if (OpenFileDialog(L"Compare with", {{L"EDID (*.bin, *.dat)", L"*.bin;*.dat"}, {L"All Files (*.*)", L"*.*"}}, path))
@@ -117,6 +102,18 @@ void DrawRawPage()
 				if (app.compare.empty())
 					source = 0;
 			}
+		}
+		// Read every frame, so it follows the selected display and the last save.
+		if (source == 1)
+		{
+			app.compare.resize(MAX_EDID_BLOCKS * 128);
+			app.compare.resize(app.D()->GetActiveEDID(app.compare.data()));
+			app.compareName = "monitor EDID";
+		}
+		else if (source == 2)
+		{
+			app.compare = CurrentBytes(true);
+			app.compareName = "saved state";
 		}
 		ImGui::SameLine(0, S(16));
 		if (Button("Copy hex", true, ICON_COPY))
@@ -268,7 +265,10 @@ static std::vector<ProfileEntry> ScanProfiles(const std::string &dir, bool force
 static bool LoadProfile(const std::string &path, const std::string &name)
 {
 	if (App().D()->Import(path.c_str(), true))
+	{
+		App().D()->DisplayRestore(); // a display marked for deletion would drop the profile on save
 		return true;
+	}
 	Toast("Failed to read \"" + name + "\".", true);
 	return false;
 }
@@ -596,7 +596,8 @@ void DrawSettingsPage()
 			Label("Auto-revert after (seconds)");
 			ImGui::TableSetColumnIndex(1);
 			ImGui::SetNextItemWidth(-FLT_MIN);
-			changed |= ImGui::SliderInt("##autorevert", &s.autoRevertSeconds, 5, 120);
+			ImGui::SliderInt("##autorevert", &s.autoRevertSeconds, 5, 120, "%d", ImGuiSliderFlags_AlwaysClamp);
+			changed |= ImGui::IsItemDeactivatedAfterEdit();
 
 			ImGui::EndTable();
 		}
@@ -646,7 +647,7 @@ void DrawSettingsPage()
 		ImGui::SameLine(0, S(16));
 		if (Button("Check now", !s.updateRepo.empty(), ICON_GLOBE))
 		{
-			update::Start(s.updateRepo);
+			update::Start(s.updateRepo, true);
 			Toast("Checking for updates...");
 		}
 	}

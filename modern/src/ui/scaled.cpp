@@ -114,6 +114,7 @@ void Redo()
 
 void Load()
 {
+	std::wstring id = Valid() ? Gpu().GetId() : L"";
 	gpus = SRE::GpuList();
 	loaded.clear();
 	edited.clear();
@@ -126,18 +127,39 @@ void Load()
 		edited.push_back(gpu.GetResolutionList());
 	}
 	history.resize(loaded.size());
-	if (current >= (int)loaded.size())
-		current = 0;
+	current = 0;
+	for (int i = 0; i < (int)loaded.size(); i++)
+		if (loaded[i].GetId() == id)
+			current = i;
 	selected = -1;
 }
 
-// Writes the given lists to every GPU, like OkButtonClick. Returns false with a toast on failure.
-bool Write(const std::vector<SRE::ResolutionList> &lists)
+// Lists by GPU ID: the order changes when a GPU turns inactive during a driver restart.
+using GpuLists = std::vector<std::pair<std::wstring, SRE::ResolutionList>>;
+
+GpuLists Edited()
 {
+	GpuLists lists;
 	for (int i = 0; i < (int)loaded.size(); i++)
+		lists.push_back({loaded[i].GetId(), edited[i]});
+	return lists;
+}
+
+// Writes the given lists to their GPUs, like OkButtonClick. Returns false with a toast on failure.
+bool Write(const GpuLists &lists)
+{
+	for (const auto &[id, list] : lists)
 	{
+		int i = 0;
+		while (i < (int)loaded.size() && loaded[i].GetId() != id)
+			i++;
+		if (i == (int)loaded.size())
+		{
+			Toast("A GPU is no longer available. Failed to save changes.", true);
+			return false;
+		}
 		SRE::Gpu gpu = loaded[i];
-		if (gpu.SetResolutionList(lists[i]))
+		if (gpu.SetResolutionList(list))
 			gpus.Set(i, gpu);
 	}
 	int count = gpus.Save();
@@ -157,10 +179,10 @@ bool Write(const std::vector<SRE::ResolutionList> &lists)
 void Save(bool restartNow)
 {
 	bool changed = ScaledDirty();
-	std::vector<SRE::ResolutionList> before;
+	GpuLists before;
 	for (const SRE::Gpu &gpu : loaded)
-		before.push_back(gpu.GetResolutionList());
-	if (!Write(edited))
+		before.push_back({gpu.GetId(), gpu.GetResolutionList()});
+	if (!Write(Edited()))
 		return;
 	Load();
 	if (!changed)
@@ -169,9 +191,9 @@ void Save(bool restartNow)
 		return;
 	}
 	AskRestart([before] {
-		if (!Write(before))
-			Toast("Revert failed. Restore the GPU's defaults with Default, then save.", true);
+		bool ok = Write(before);
 		Load();
+		return ok;
 	}, restartNow);
 }
 
@@ -187,8 +209,16 @@ void Copy() { ImGui::SetClipboardText(Narrow(List().GetText()).c_str()); }
 
 bool CanPaste(std::string &text)
 {
-	const char *clip = ImGui::GetClipboardText();
-	if (!clip || !*clip)
+	// Called every frame: opening the clipboard each time would lock other programs out of it.
+	static DWORD sequence;
+	static std::string clip;
+	if (sequence != GetClipboardSequenceNumber() || !sequence)
+	{
+		sequence = GetClipboardSequenceNumber();
+		const char *now = ImGui::GetClipboardText();
+		clip = now ? now : "";
+	}
+	if (clip.find_first_of("0123456789") == std::string::npos) // SRE reads blank text as "clear the list"
 		return false;
 	text = clip;
 	SRE::ResolutionList test = List();
@@ -363,7 +393,7 @@ void DrawProfiles()
 	bool enter = ImGui::InputTextWithHint("##sre_profile_name", "Profile name, e.g. Competitive 4:3", profileName, sizeof profileName, ImGuiInputTextFlags_EnterReturnsTrue);
 	std::string name = store::SafeFileName(profileName);
 	ImGui::SameLine();
-	if ((Button("Save as profile", !name.empty(), ICON_SAVE) || (enter && !name.empty())))
+	if ((Button("Save as profile", profileName[0] != 0, ICON_SAVE) || (enter && profileName[0])))
 	{
 		if (List().Export(Wide(dir + "\\" + name + ".txt")))
 			Toast("Profile saved: " + name), profileName[0] = 0;
@@ -426,9 +456,10 @@ int ScaledDirtyCount()
 
 bool ScaledSave()
 {
-	bool ok = Write(edited);
+	if (!Write(Edited()))
+		return false; // keep the edits
 	Load();
-	return ok;
+	return true;
 }
 
 void DrawScaledDeviceBar()

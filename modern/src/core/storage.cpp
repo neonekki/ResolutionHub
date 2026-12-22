@@ -29,7 +29,7 @@ static std::string Ensure(const std::string &dir)
 	return dir;
 }
 
-std::string AppDir()
+static std::string FindAppDir()
 {
 	PWSTR path = nullptr;
 	std::string dir = ".";
@@ -43,6 +43,12 @@ std::string AppDir()
 	return Ensure(dir);
 }
 
+std::string AppDir()
+{
+	static const std::string dir = FindAppDir(); // pages ask for this every frame
+	return dir;
+}
+
 std::string SafeFileName(const std::string &name)
 {
 	std::string out;
@@ -51,6 +57,13 @@ std::string SafeFileName(const std::string &name)
 			out += c;
 	while (!out.empty() && (out.back() == ' ' || out.back() == '.'))
 		out.pop_back();
+	// Windows sends these names to a device, with or without an extension.
+	std::string base = out.substr(0, out.find('.'));
+	for (const char *device : {"CON", "PRN", "AUX", "NUL"})
+		if (_stricmp(base.c_str(), device) == 0)
+			return "_" + out;
+	if (base.size() == 4 && (_strnicmp(base.c_str(), "COM", 3) == 0 || _strnicmp(base.c_str(), "LPT", 3) == 0) && isdigit((unsigned char)base[3]))
+		return "_" + out;
 	return out.empty() ? "Unnamed" : out;
 }
 

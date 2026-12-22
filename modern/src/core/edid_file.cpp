@@ -54,8 +54,9 @@ bool Read(const std::string &path, std::vector<unsigned char> &edid, std::string
 		return false;
 	}
 	int blocks = 1 + data[start + 126];
-	if (blocks > 8 || start + blocks * 128 > data.size())
-		blocks = 1;
+	int available = (int)((data.size() - start) / 128);
+	if (blocks > available)
+		blocks = available; // keep the extension blocks that are there
 	edid.assign(data.begin() + start, data.begin() + start + blocks * 128);
 	if (!ChecksumOk(edid.data()))
 	{
