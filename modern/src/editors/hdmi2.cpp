@@ -31,19 +31,19 @@ public:
 		// Left column
 		ImGui::TableSetColumnIndex(0);
 		DrawTMDSRate(h);
-		ImGui::Spacing();
+		CardGap();
 		DrawFeatures(h);
-		ImGui::Spacing();
+		CardGap();
 		DrawColorFormats(h);
-		ImGui::Spacing();
+		CardGap();
 		DrawRefreshRate(h);
 
 		// Right column
 		ImGui::TableSetColumnIndex(1);
 		DrawFRLRate(h);
-		ImGui::Spacing();
+		CardGap();
 		DrawFeatures21(h);
-		ImGui::Spacing();
+		CardGap();
 		DrawDSC(h);
 
 		ImGui::EndTable();

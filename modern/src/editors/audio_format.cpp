@@ -68,7 +68,7 @@ public:
 			}
 		}
 		EndCard();
-		ImGui::Spacing();
+		CardGap();
 
 		// Sample rates: the format decides which rates exist (127 all, 31 up to 96 kHz, 86 = 44.1/48/96/192)
 		if (BeginCard("rates", "Sample rates"))
@@ -102,7 +102,7 @@ public:
 			}
 		}
 		EndCard();
-		ImGui::Spacing();
+		CardGap();
 
 		const int type = a.GetType();
 
@@ -241,7 +241,7 @@ public:
 				UnitLabel("(0-31)");
 			}
 			EndCard();
-			ImGui::Spacing();
+			CardGap();
 		}
 
 		if (type == AUDIO_EXTENSION_FLAGS || type == AUDIO_EXTENSION)

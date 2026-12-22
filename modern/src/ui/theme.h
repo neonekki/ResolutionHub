@@ -1,4 +1,4 @@
-// ResolutionHub look for ImGui: three themes (OLED, Windows gray, light), metrics, fonts.
+// ResolutionHub look for ImGui: the neonekki palette (light, dark, OLED), metrics, fonts.
 #pragma once
 #include "imgui.h"
 
@@ -6,46 +6,54 @@ namespace ui {
 
 enum ThemeModeId
 {
-	ThemeOled,  // pure black, ResolutionHub blue, no Mica (default)
-	ThemeGray,  // Windows dark gray with Mica
-	ThemeLight, // Windows light with Mica
+	ThemeOled,   // pure black, no Mica
+	ThemeDark,   // Windows dark with Mica
+	ThemeLight,  // Windows light with Mica
+	ThemeSystem, // follows Windows: light, dark, or OLED when the taskbar is black (default)
 };
 
 struct Palette
 {
 	bool dark, oled, mica;
-	ImVec4 background; // window color where nothing is drawn (Mica themes clear to transparent instead)
+	ImVec4 background; // title bar and sidebar (Mica themes clear to transparent instead)
 	ImVec4 accent, accentHover, accentActive, onAccent;
-	ImVec4 text, textSecondary, textDisabled, textInvalid, textInvalidComputed;
+	ImVec4 text, textSecondary, textDisabled /* tertiary text */, textInvalid, textInvalidComputed;
 	ImVec4 layer, layerBorder;
-	ImVec4 card, cardBorder;
+	ImVec4 card, cardHover, cardBorder;
 	ImVec4 control, controlHover, controlActive, controlBorder, controlBorderStrong;
 	ImVec4 inputBg, inputBgHover, inputBgActive;
 	ImVec4 hoverFill, activeFill;
 	ImVec4 sidebarSelected, listSelected, listSelectedHover;
 	ImVec4 overlay, panel, success, warning, danger;
-	ImVec4 diffAdded, diffRemoved;
+	ImVec4 diffAdded;
 };
 
 const Palette &Colors();
 float Dpi();                  // 1.0 at 96 DPI
 inline float S(float v) { return v * Dpi(); }
 
-extern ImFont *FontBody;         // Segoe UI 16
-extern ImFont *FontStrong;       // Segoe UI Semibold 16
-extern ImFont *FontSmall;        // Segoe UI Semibold 12 (badges, tags)
+extern ImFont *FontBody;         // Segoe UI 13, with 16 px icons
+extern ImFont *FontStrong;       // Segoe UI Semibold 13, with 16 px icons
+extern ImFont *FontNav;          // Segoe UI 13.5 (sidebar)
+extern ImFont *FontSmall;        // Segoe UI 12 (captions, badges, tags)
 extern ImFont *FontTitle;        // Segoe UI Semibold 24
 extern ImFont *FontSubtitle;     // Segoe UI Semibold 20
-extern ImFont *FontMono;         // Cascadia Mono / Consolas 14
+extern ImFont *FontMono;         // Cascadia Mono / Consolas 13
 extern ImFont *FontCaptionIcons; // Segoe Fluent Icons 10 (title bar caption buttons)
 
-// Reads system dark mode and accent color, applies the ImGui style for the given DPI scale.
+// Builds the palette for the current mode and applies the ImGui style for the given DPI scale. Needs BuildFonts first.
 void ApplyTheme(float dpiScale);
 void SetThemeMode(int mode); // ThemeModeId; call ApplyTheme and AppApplyWindowTheme after
-int ThemeMode();
-void SetMica(bool on);       // Mica backdrop for the gray and light themes (OLED never uses it)
+void SetMica(bool on);       // Mica backdrop for the dark and light themes (OLED never uses it)
 // (Re)builds the font atlas for the given DPI scale. The renderer must re-upload it after.
 void BuildFonts(float dpiScale);
-bool SystemPrefersDark();
+// What "System" means for these Windows settings. palette is the AccentPalette value, empty when missing.
+int ResolveSystemTheme(unsigned long appsLight, unsigned long systemLight, unsigned long colorPrevalence, const unsigned char *palette, unsigned long paletteSize);
+
+// Offset that puts text in `other` on the same baseline as text in `ref` drawn at the same top.
+float BaselineOffset(ImFont *ref, ImFont *other);
+
+void DrawAppIcon(ImDrawList *dl, ImVec2 pos);                // 20 px
+void DrawGitHubMark(ImDrawList *dl, ImVec2 pos, ImU32 color); // 16 px
 
 } // namespace ui

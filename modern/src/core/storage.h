@@ -29,9 +29,9 @@ std::string FormatTime(long long time);             // 2026-12-17 16:45
 struct Settings
 {
 	int autoRevertSeconds = 15;
-	int theme = 0;                 // 0 OLED (default), 1 Windows gray, 2 light
-	bool animatedBackground = true;
-	bool mica = true;              // Mica backdrop in the gray and light themes
+	int theme = 3;                 // 0 OLED, 1 dark, 2 light, 3 follow Windows (default)
+	bool animatedBackground = true; // OLED theme only
+	bool mica = true;              // Mica backdrop in the dark and light themes
 	bool checkUpdates = false;
 	std::string updateRepo; // "owner/name" on GitHub; empty disables the check
 };

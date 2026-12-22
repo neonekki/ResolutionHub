@@ -1,4 +1,4 @@
-﻿// ResolutionHub pages: raw EDID hex view with diff, profiles, EDID installer, settings and about.
+// ResolutionHub pages: raw EDID hex view with diff, profiles, EDID installer, settings and about.
 #include <windows.h>
 #include <cstring>
 #include "app.h"
@@ -132,7 +132,7 @@ void DrawRawPage()
 			ImGui::TextColored(c.textSecondary, "Bytes as they will be written, with checksums. Hover a byte for its meaning.");
 	}
 	EndCard();
-	ImGui::Spacing();
+	CardGap();
 
 	ImGui::PushFont(FontMono);
 	float byteW = ImGui::CalcTextSize("00").x;
@@ -187,12 +187,14 @@ void DrawRawPage()
 					if (ImGui::IsItemHovered())
 					{
 						ImGui::PopFont();
+						ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(10), S(7)));
 						ImGui::BeginTooltip();
 						ImGui::Text("Offset %d (0x%02X) = 0x%02X (%d)", at, at, data[at], data[at]);
 						ImGui::TextColored(c.textSecondary, "%s", block == 0 ? BaseByteLabel(row * 16 + col) : (row * 16 + col == 127 ? "Checksum" : (row * 16 + col == 0 ? "Extension tag" : "Extension data")));
 						if (differs)
 							ImGui::TextColored(c.warning, at < (int)app.compare.size() ? "Was 0x%02X in %s" : "Not present in %s", at < (int)app.compare.size() ? app.compare[at] : 0, app.compareName.c_str());
 						ImGui::EndTooltip();
+						ImGui::PopStyleVar();
 						ImGui::PushFont(FontMono);
 					}
 				}
@@ -201,7 +203,7 @@ void DrawRawPage()
 			ImGui::PopFont();
 		}
 		EndCard();
-		ImGui::Spacing();
+		CardGap();
 	}
 }
 
@@ -275,7 +277,7 @@ static bool LoadProfile(const std::string &path, const std::string &name)
 
 static void SectionTitle(const char *title, const char *description)
 {
-	ImGui::PushFont(FontSubtitle);
+	ImGui::PushFont(FontStrong);
 	ImGui::TextUnformatted(title);
 	ImGui::PopFont();
 	if (description)
@@ -290,7 +292,24 @@ static void SectionTitle(const char *title, const char *description)
 // One row card per file, with right-aligned actions.
 static bool BeginRow(const char *id)
 {
-	return BeginCard(id, nullptr, ImGui::GetFrameHeight() + S(24));
+	return BeginCard(id, nullptr, ImGui::GetFrameHeight() + S(32));
+}
+
+// Popup menu entry with a rounded hover, like the rows of ui::Combo.
+static bool MenuRow(const char *label, bool danger = false)
+{
+	ImVec2 p = ImGui::GetCursorScreenPos(), size(ImMax(S(160), ImGui::GetContentRegionAvail().x), S(32));
+	for (ImGuiCol col : {ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive})
+		ImGui::PushStyleColor(col, ImVec4(0, 0, 0, 0));
+	ImGui::PushID(label);
+	bool pressed = ImGui::Selectable("##item", false, ImGuiSelectableFlags_NoPadWithHalfSpacing, size);
+	ImGui::PopID();
+	ImGui::PopStyleColor(3);
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	if (ImGui::IsItemHovered())
+		dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), ImGui::GetColorU32(Colors().hoverFill), S(6));
+	dl->AddText(ImVec2(p.x + S(10), IM_ROUND(p.y + (size.y - ImGui::GetTextLineHeight()) * 0.5f)), ImGui::GetColorU32(danger ? Colors().danger : Colors().text), label);
+	return pressed;
 }
 
 static float RightAlign(float width)
@@ -316,6 +335,7 @@ void DrawProfilesPage()
 	float saveW = ButtonWidth("Save current settings as profile", ICON_ADD);
 	ImGui::SetNextItemWidth(ImMax(S(180), ImGui::GetContentRegionAvail().x - saveW - ImGui::GetStyle().ItemSpacing.x));
 	bool enter = ImGui::InputTextWithHint("##name", "Name, e.g. 165 Hz gaming", name, sizeof name, ImGuiInputTextFlags_EnterReturnsTrue);
+	FocusLine();
 	ImGui::SameLine();
 	if ((Button("Save current settings as profile", name[0] != 0, ICON_ADD) || (enter && name[0])))
 	{
@@ -362,14 +382,14 @@ void DrawProfilesPage()
 			float applyW = ButtonWidth("Apply", ICON_FLASH);
 			float loadW = ButtonWidth("Load", ICON_OPEN);
 			RightAlign(applyW + loadW + ImGui::GetFrameHeight() + style.ItemSpacing.x * 2);
-			if (AccentButton("Apply", !p.active, ICON_FLASH, applyW))
+			if (Button("Apply", !p.active, ICON_FLASH, applyW))
 			{
 				if (LoadProfile(f.path, f.name))
 					SaveAndRestart();
 				rescan = true;
 			}
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-				ImGui::SetTooltip("Switch to this profile now (save + restart driver, with auto-revert)");
+				Tooltip("Switch to this profile now (save + restart driver, with auto-revert)");
 			ImGui::SameLine();
 			if (Button("Load", true, ICON_OPEN, loadW))
 			{
@@ -378,22 +398,22 @@ void DrawProfilesPage()
 				rescan = true;
 			}
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-				ImGui::SetTooltip("Put this profile in the editor without saving, to look at or change it");
+				Tooltip("Put this profile in the editor without saving, to look at or change it");
 			ImGui::SameLine();
 			if (IconButton("more", ICON_MORE, "More"))
 				ImGui::OpenPopup("menu");
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(8), S(8)));
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(4), S(4)));
 			if (ImGui::BeginPopup("menu"))
 			{
-				if (ImGui::MenuItem(ICON_EDIT "  Rename"))
+				if (MenuRow(ICON_EDIT "  Rename"))
 				{
 					renaming = f.path;
 					strncpy_s(newName, f.name.c_str(), _TRUNCATE);
 				}
-				if (ImGui::MenuItem(ICON_FOLDER "  Show in folder"))
+				if (MenuRow(ICON_FOLDER "  Show in folder"))
 					store::OpenInExplorer(dir);
 				ImGui::Separator();
-				if (ImGui::MenuItem(ICON_DELETE "  Delete"))
+				if (MenuRow(ICON_DELETE "  Delete", true))
 					pendingDelete = f.path;
 				ImGui::EndPopup();
 			}
@@ -415,6 +435,7 @@ void DrawProfilesPage()
 			if (ImGui::IsWindowAppearing())
 				ImGui::SetKeyboardFocusHere();
 			bool done = ImGui::InputText("##new", newName, sizeof newName, ImGuiInputTextFlags_EnterReturnsTrue);
+			FocusLine();
 			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(4));
 			if ((AccentButton("Rename", newName[0] != 0) || done) && newName[0])
 			{
@@ -435,7 +456,7 @@ void DrawProfilesPage()
 		{
 			ImGui::Text("Delete \"%s\"? This can't be undone.", f.name.c_str());
 			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(4));
-			if (Button("Delete", true, ICON_DELETE))
+			if (DangerButton("Delete", true, ICON_DELETE))
 			{
 				store::DeleteFileUtf8(f.path);
 				rescan = true;
@@ -482,7 +503,7 @@ void DrawInstallerPage()
 		{"remove", "Remove an installed EDID", "Pick the same file again to remove the override it installed and go back to the monitor's own EDID.", "Choose file to remove",
 		 ICON_CLEAR, "--reset-edid"},
 	};
-	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(S(8), 0));
+	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(S(6), 0));
 	if (ImGui::BeginTable("##installer", 2, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoPadOuterX))
 	{
 		ImGui::TableNextRow();
@@ -514,6 +535,63 @@ void DrawInstallerPage()
 //---------------------------------------------------------------------------
 // Settings and about
 //---------------------------------------------------------------------------
+// Label and description on the left; leaves the cursor at a right-aligned control `width` wide.
+static void SettingRow(const char *title, const char *description, float width)
+{
+	ImVec2 start = ImGui::GetCursorPos();
+	float controlX = start.x + ImGui::GetContentRegionAvail().x - width;
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(8), S(2)));
+	ImGui::BeginGroup();
+	ImGui::TextUnformatted(title);
+	ImGui::PushFont(FontSmall);
+	ImGui::PushTextWrapPos(controlX - S(24));
+	ImGui::TextColored(Colors().textSecondary, "%s", description);
+	ImGui::PopTextWrapPos();
+	ImGui::PopFont();
+	ImGui::EndGroup();
+	ImGui::PopStyleVar();
+	float height = ImGui::GetItemRectSize().y;
+	ImGui::SameLine(controlX);
+	ImGui::SetCursorPosY(start.y + ImMax(0.0f, (height - ImGui::GetFrameHeight()) * 0.5f));
+}
+
+// Thin track with a round thumb over ImGui's own slider, which keeps the mouse, keyboard and Ctrl+Click input.
+static bool SecondsSlider(const char *id, int *value, int min, int max, float width)
+{
+	const Palette &c = Colors();
+	const float thumb = S(20), valueW = S(44);
+	ImGui::AlignTextToFramePadding();
+	ImVec2 p = ImGui::GetCursorScreenPos();
+	std::string text = Format("%d s", *value);
+	ImGui::GetWindowDrawList()->AddText(ImVec2(p.x, IM_ROUND(p.y + (ImGui::GetFrameHeight() - ImGui::GetTextLineHeight()) * 0.5f)), ImGui::GetColorU32(c.text), text.c_str());
+	ImGui::SetCursorScreenPos(ImVec2(p.x + valueW, p.y));
+	const bool typing = ImGui::TempInputIsActive(ImGui::GetID(id));
+	const ImVec4 clear(0, 0, 0, 0);
+	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, thumb);
+	if (!typing)
+		for (ImGuiCol col : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_Border, ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive, ImGuiCol_Text})
+			ImGui::PushStyleColor(col, clear);
+	ImGui::SetNextItemWidth(width - valueW);
+	ImGui::SliderInt(id, value, min, max, "%d", ImGuiSliderFlags_AlwaysClamp);
+	const bool done = ImGui::IsItemDeactivatedAfterEdit();
+	if (!typing)
+	{
+		ImGui::PopStyleColor(7);
+		ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+		const float y = IM_ROUND((a.y + b.y) * 0.5f), pad = 2 + thumb * 0.5f; // ImGui keeps the grab 2 px inside the frame
+		const float x = a.x + pad + (b.x - a.x - pad * 2) * (*value - min) / (float)(max - min);
+		const float hot = Smooth(ImGui::GetItemID(), ImGui::IsItemHovered() || ImGui::IsItemActive() ? 1.0f : 0.0f);
+		ImDrawList *dl = ImGui::GetWindowDrawList();
+		dl->AddRectFilled(ImVec2(a.x, y - S(2)), ImVec2(b.x, y + S(2)), ImGui::GetColorU32(c.controlBorderStrong), S(2));
+		dl->AddRectFilled(ImVec2(a.x, y - S(2)), ImVec2(x, y + S(2)), ImGui::GetColorU32(c.accent), S(2));
+		dl->AddCircleFilled(ImVec2(x, y), thumb * 0.5f, ImGui::GetColorU32(c.control), 32);
+		dl->AddCircle(ImVec2(x, y), thumb * 0.5f, ImGui::GetColorU32(c.controlBorder), 32);
+		dl->AddCircleFilled(ImVec2(x, y), S(5 + hot * 1.5f), ImGui::GetColorU32(c.accent), 24);
+	}
+	ImGui::PopStyleVar();
+	return done;
+}
+
 void DrawSettingsPage()
 {
 	AppState &app = App();
@@ -521,89 +599,51 @@ void DrawSettingsPage()
 	store::Settings &s = app.settings;
 	bool changed = false;
 
-	const float availW = ImGui::GetContentRegionAvail().x;
-	const float colW = ImMin(availW, S(860));
-	const float offsetX = IM_ROUND(ImMax(0.0f, (availW - colW) * 0.5f));
-	const float hdrY = ImGui::GetCursorPosY();
-	const float hdrH = ImMax(ImGui::GetFrameHeight(), FontTitle->FontSize);
-	const float backW = ButtonWidth("Back", ICON_BACK);
-	ImGui::SetCursorPos(ImVec2(offsetX, IM_ROUND(hdrY + (hdrH - ImGui::GetFrameHeight()) * 0.5f)));
-	if (Button("Back", true, ICON_BACK, backW))
-		app.ws = app.settingsReturn;
-	ImGui::SetCursorPos(ImVec2(offsetX + backW + S(12), IM_ROUND(hdrY + (hdrH - FontTitle->FontSize) * 0.5f)));
-	ImGui::PushFont(FontTitle);
-	ImGui::TextUnformatted("Settings");
-	ImGui::PopFont();
-	ImGui::SetCursorPos(ImVec2(offsetX, hdrY + hdrH + S(12)));
+	PageTitle("Settings", "Appearance, auto-revert and updates");
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-	ImGui::BeginChild("##settings_scroll", ImVec2(colW, 0));
+	ImGui::BeginChild("##settings_scroll", ImVec2(ImMin(ImGui::GetContentRegionAvail().x, S(1000)), ImGui::GetContentRegionAvail().y + S(24)), ImGuiChildFlags_NavFlattened); // to the window's bottom edge
 	ImGui::PopStyleVar();
 
+	const float comboW = S(200), toggleW = S(40), wideW = S(280);
 	if (BeginCard("appearance", "Appearance"))
 	{
-		static const char *names[] = {"OLED black", "Windows gray", "Light"};
-		static const char *notes[] = {"Pure black #000000, black and white only. Best on OLED panels.", "Dark gray with blue accents.", "Light with blue accents."};
-		for (int i = 0; i < 3; i++)
+		SettingRow("Theme", "System follows Windows: light, dark, or OLED when the taskbar is black. OLED is pure black #000000.", comboW);
+		int value; // listed System, Light, Dark, OLED: the saved numbers in reverse
+		if (Combo("##theme", ThemeSystem - s.theme, {"System", "Light", "Dark", "OLED"}, &value, {}, comboW))
 		{
-			if (FrameRadio(names[i], s.theme == i) && s.theme != i)
-			{
-				s.theme = i;
-				SetThemeMode(i);
-				ApplyTheme(Dpi());
-				AppApplyWindowTheme();
-				changed = true;
-			}
-			ImGui::SameLine(S(180));
-			ImGui::AlignTextToFramePadding();
-			ImGui::TextColored(c.textSecondary, "%s", notes[i]);
-		}
-		ImGui::Spacing();
-		bool web = s.animatedBackground;
-		if (FrameCheck("Animated background", web, &web))
-		{
-			s.animatedBackground = web;
-			AppSetBackgroundEnabled(web);
-			changed = true;
-		}
-		ImGui::SameLine(S(180));
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextColored(c.textSecondary, "A moving wireframe web behind frosted panels. It reacts to the mouse and pauses when the window is not in focus.");
-		bool mica = s.mica;
-		if (FrameCheck("Mica backdrop", mica, &mica, s.theme != ThemeOled))
-		{
-			s.mica = mica;
-			SetMica(mica);
+			s.theme = ThemeSystem - value;
+			SetThemeMode(s.theme);
 			ApplyTheme(Dpi());
 			AppApplyWindowTheme();
 			changed = true;
 		}
-		ImGui::SameLine(S(180));
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextColored(c.textSecondary, s.theme == ThemeOled ? "Not used by OLED black, which stays pure black." : "Lets the desktop color show through the window, like Windows Settings.");
-	}
-	EndCard();
-	ImGui::Spacing();
-
-	if (BeginCard("safety", "OK (save and restart)"))
-	{
-		if (ImGui::BeginTable("safety_tbl", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX))
+		ImGui::Separator();
+		SettingRow("Mica backdrop", c.oled ? "Not used by OLED, which stays pure black." : "Lets the desktop color show through the window, like Windows Settings.", toggleW);
+		if (Toggle("##mica", s.mica, &s.mica, !c.oled))
 		{
-			ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, S(200));
-			ImGui::TableSetupColumn("ctrl", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-
-			ImGui::TableNextRow();
-			ImGui::TableSetColumnIndex(0);
-			Label("Auto-revert after (seconds)");
-			ImGui::TableSetColumnIndex(1);
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::SliderInt("##autorevert", &s.autoRevertSeconds, 5, 120, "%d", ImGuiSliderFlags_AlwaysClamp);
-			changed |= ImGui::IsItemDeactivatedAfterEdit();
-
-			ImGui::EndTable();
+			SetMica(s.mica);
+			ApplyTheme(Dpi());
+			AppApplyWindowTheme();
+			changed = true;
+		}
+		ImGui::Separator();
+		SettingRow("Animated background", c.oled ? "A faint moving web behind the cards. It reacts to the mouse and pauses when the window is not in focus." : "Only used by OLED.", toggleW);
+		if (Toggle("##web", s.animatedBackground, &s.animatedBackground, c.oled))
+		{
+			AppSetBackgroundEnabled(s.animatedBackground);
+			changed = true;
 		}
 	}
 	EndCard();
-	ImGui::Spacing();
+	CardGap();
+
+	if (BeginCard("safety", "OK (save and restart)"))
+	{
+		SettingRow("Auto-revert", "Seconds to press Keep before the previous display settings come back.", wideW);
+		changed |= SecondsSlider("##autorevert", &s.autoRevertSeconds, 5, 120, wideW);
+	}
+	EndCard();
+	CardGap();
 
 	if (BeginCard("updates", "Updates"))
 	{
@@ -614,37 +654,20 @@ void DrawSettingsPage()
 			strncpy_s(repo, s.updateRepo.c_str(), _TRUNCATE);
 			loaded = true;
 		}
-		ImGui::PushTextWrapPos(0);
-		ImGui::TextColored(c.textSecondary, "Checks GitHub releases of the repository below. Nothing is sent except the request itself.");
-		ImGui::PopTextWrapPos();
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(4));
-
-		if (ImGui::BeginTable("updates_tbl", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX))
+		SettingRow("GitHub repository", "Its releases are checked. Nothing is sent except the request itself.", wideW);
+		ImGui::SetNextItemWidth(wideW);
+		if (ImGui::InputTextWithHint("##repo", "owner/name", repo, sizeof repo))
 		{
-			ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, S(200));
-			ImGui::TableSetupColumn("ctrl", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-
-			ImGui::TableNextRow();
-			ImGui::TableSetColumnIndex(0);
-			Label("GitHub repository");
-			ImGui::TableSetColumnIndex(1);
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::InputTextWithHint("##repo", "owner/name", repo, sizeof repo))
-			{
-				s.updateRepo = repo;
-				changed = true;
-			}
-			ImGui::EndTable();
-		}
-
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(4));
-		bool checkOnStart;
-		if (FrameCheck("Check on start", s.checkUpdates, &checkOnStart))
-		{
-			s.checkUpdates = checkOnStart;
+			s.updateRepo = repo;
 			changed = true;
 		}
-		ImGui::SameLine(0, S(16));
+		FocusLine();
+		ImGui::Separator();
+		SettingRow("Check on start", "Looks for a newer release every time the app opens.", toggleW);
+		changed |= Toggle("##check", s.checkUpdates, &s.checkUpdates);
+		ImGui::Separator();
+		const float checkW = ButtonWidth("Check now", ICON_GLOBE);
+		SettingRow("Check now", "Looks for a newer release once.", checkW);
 		if (Button("Check now", !s.updateRepo.empty(), ICON_GLOBE))
 		{
 			update::Start(s.updateRepo, true);
@@ -654,18 +677,16 @@ void DrawSettingsPage()
 	EndCard();
 	if (changed)
 		store::SaveSettings(s);
-	ImGui::Spacing();
+	CardGap();
 
 	if (BeginCard("folders", "Data"))
 	{
-		ImGui::TextColored(c.textSecondary, "%s", store::AppDir().c_str());
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(4));
+		SettingRow("Settings and profiles", store::AppDir().c_str(), ButtonWidth("Open data folder", ICON_OPEN));
 		if (Button("Open data folder", true, ICON_OPEN))
 			store::OpenInExplorer(store::AppDir());
 	}
 	EndCard();
-	ImGui::Spacing();
-
+	CardGap();
 	if (BeginCard("about", "About"))
 	{
 		ImGui::PushFont(FontStrong);
@@ -691,5 +712,6 @@ void DrawSettingsPage()
 		ImGui::PopTextWrapPos();
 	}
 	EndCard();
+	ImGui::Dummy(ImVec2(0, S(8)));
 	ImGui::EndChild();
 }

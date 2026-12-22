@@ -70,7 +70,7 @@ public:
 			}
 		}
 		EndCard();
-		ImGui::Spacing();
+		CardGap();
 
 		if (BeginCard("metadata", "Metadata"))
 		{

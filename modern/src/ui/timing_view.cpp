@@ -49,7 +49,7 @@ static void Bar(const char *label, int active, int front, int sync, int back, bo
 	struct Part { int v; ImVec4 col; const char *name; } parts[] = {
 		{active, c.accent, "Active"},
 		{front, ImVec4(c.text.x, c.text.y, c.text.z, 0.18f), "Front"},
-		{sync, c.warning, polarity ? "Sync +" : "Sync -"},
+		{sync, ImVec4(c.text.x, c.text.y, c.text.z, 0.55f), polarity ? "Sync +" : "Sync -"},
 		{back, ImVec4(c.text.x, c.text.y, c.text.z, 0.28f), "Back"},
 	};
 	float x = p.x;
@@ -64,7 +64,7 @@ static void Bar(const char *label, int active, int front, int sync, int back, bo
 		ImGui::InvisibleButton(part.name, ImVec2(pw > 1 ? pw : 1, h));
 		ImGui::PopID();
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s: %d (%.1f%%)", part.name, part.v, 100.0f * part.v / total);
+			Tooltip("%s: %d (%.1f%%)", part.name, part.v, 100.0f * part.v / total);
 		x += pw;
 	}
 	dl->AddRect(p, ImVec2(p.x + w, p.y + h), ImGui::GetColorU32(c.controlBorder), S(3));

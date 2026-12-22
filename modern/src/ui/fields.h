@@ -38,6 +38,9 @@ bool TextField(const char *id, const char *value, int maxLength, const FieldStat
 // Hex byte string box (HexToData style), for raw data fields.
 bool HexField(const char *id, const char *value, int maxLength, const FieldState &state, std::string *out, float width = 0);
 
+// Accent line under the text box that has the focus; call it right after ImGui::InputText.
+void FocusLine(bool valid = true);
+
 // Combo box filled from a model text getter like GetTimingText(index, text, size).
 using TextGetter = std::function<bool(int, char *, int)>;
 bool ModelCombo(const char *id, int current, const TextGetter &getText, int *out, const FieldState &state = {}, float width = 0);
@@ -48,6 +51,8 @@ bool Radio(const char *label, bool active, bool enabled = true);
 // Checkbox / radio vertically centered inside a full FrameHeight row (for sharing a line with inputs or buttons).
 bool FrameCheck(const char *label, bool value, bool *out, bool enabled = true);
 bool FrameRadio(const char *label, bool active, bool enabled = true);
+// On/off switch, one control row high.
+bool Toggle(const char *id, bool value, bool *out, bool enabled = true);
 
 // Owner-drawn list box. Clicking the selected row deselects it (original behavior).
 struct ListItem
@@ -67,7 +72,10 @@ ListResult ListBox(const char *id, const std::vector<ListItem> &items, int *sele
 float ButtonWidth(const char *label, const char *icon = nullptr);
 bool Button(const char *label, bool enabled = true, const char *icon = nullptr, float width = 0);
 bool AccentButton(const char *label, bool enabled = true, const char *icon = nullptr, float width = 0);
-bool IconButton(const char *id, const char *icon, const char *tooltip, bool enabled = true);
+bool DangerButton(const char *label, bool enabled = true, const char *icon = nullptr, float width = 0); // deletes or resets
+// One choice of a group, outlined when selected.
+bool ChoiceButton(const char *label, bool selected, const char *icon = nullptr);
+bool IconButton(const char *id, const char *icon, const char *tooltip, bool enabled = true, bool danger = false);
 
 // List toolbar used under every list: Add, Edit, Delete, Delete all, Reset, Up, Down.
 struct ListActions
@@ -80,8 +88,14 @@ int ListToolbar(const char *id, const ListActions &enabled);
 // Group box with a caption, drawn as a Fluent card.
 bool BeginCard(const char *id, const char *caption, float height = 0);
 void EndCard();
+void CardGap(); // 12 px between stacked cards
 
 std::string Format(const char *fmt, ...);
+void Tooltip(const char *fmt, ...); // wrapped, with tooltip padding
+// Cuts text with "..." to fit maxW pixels.
+std::string Ellipsize(ImFont *font, const char *text, float maxW, bool *truncated = nullptr);
+// Page heading with a one-line subtitle, and the gap to the content.
+void PageTitle(const char *title, const char *subtitle);
 
 // Animation: eases a stored value toward `target` (about 120 ms to settle), keyed by id.
 // While any value is still moving, Animating() is true so the window keeps rendering.
@@ -93,9 +107,5 @@ inline ImVec4 Lerp(const ImVec4 &a, const ImVec4 &b, float t) { return ImVec4(a.
 // Small rounded tag drawn on the same line, e.g. Badge("Advanced").
 void Badge(const char *text);
 inline void AdvancedBadge() { Badge("Advanced"); }
-
-// Centers one row of items in the content region, using the row's width from the last frame.
-void CenterBegin(const char *key);
-void CenterEnd(const char *key);
 
 } // namespace ui

@@ -26,9 +26,12 @@ CaptionButton AppCaptionPressed();
 bool AppWindowActive();
 bool AppMaximized();
 
-// Animated web background, rendered by the window into its own texture each frame.
-// AppBackground(false) is the sharp image, (true) a blurred copy; 0 when switched off.
-ImTextureID AppBackground(bool blurred);
+// True for the app's own controls in the title bar, which get normal mouse input instead of dragging the window.
+bool AppTitleBarItemAt(float x, float y);
+
+// Animated web background: OLED only, and its clock stops while the window is not in use.
+bool AppWebVisible();
+double AppWebTime();
 void AppSetBackgroundEnabled(bool enabled);
 // Re-applies dark title bar and Mica after a theme change (ui::SetThemeMode + ApplyTheme).
 void AppApplyWindowTheme();

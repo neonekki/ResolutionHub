@@ -1,5 +1,5 @@
 // Port of TDisplayForm (the main CRU window) plus the ResolutionHub monitors workspace:
-// sidebar with displays and pages, undo/redo, save, driver restart with
+// displays, pages, undo/redo, save, driver restart with
 // auto-revert, and the merged restart / reset-all / EDID installer tools.
 #include <windows.h>
 #include <cmath>
@@ -38,9 +38,12 @@ enum Flow
 	FlowRestarting,  // child "--restart-silent" running, then countdown
 	FlowCountdown,   // "Keep these settings?"
 	FlowReverting,   // restoring previous registry state and restarting again
+	FlowAskClose,    // "Save changes before closing?"
 	FlowToolRunning, // restart / reset-all / installer child with its own UI
 };
 Flow flow = FlowNone;
+Flow closeReturn; // what FlowAskClose interrupted
+bool closing;     // answered: the next close goes through
 HANDLE child;
 ULONGLONG countdownAt;
 bool restartFailed, revertFailed;
@@ -73,14 +76,6 @@ bool ChildDone(DWORD *exitCode = nullptr)
 	CloseHandle(child);
 	child = nullptr;
 	return true;
-}
-
-std::wstring Wide(const std::string &s)
-{
-	int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
-	std::wstring w(n ? n - 1 : 0, L'\0');
-	MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, w.data(), n);
-	return w;
 }
 
 std::string Trimmed(const char *text)
@@ -259,6 +254,22 @@ static void Revert()
 	StartRestart(FlowReverting);
 }
 
+// Saves both workspaces without a driver restart. False keeps the window open.
+static bool SaveForClose()
+{
+	if (state.AnyDirty())
+	{
+		std::string error = WriteMonitors();
+		if (!error.empty())
+		{
+			Toast(error, true);
+			return false;
+		}
+		if (ScaledDirty()) // the window stays open if that save fails
+			reloadPending = true, Reload();
+	}
+	return !ScaledDirty() || ScaledSave();
+}
 static bool RevertMonitors()
 {
 	bool ok = regbackup::Restore(beforeSave);
@@ -356,21 +367,45 @@ void RunTool(const std::wstring &args)
 //---------------------------------------------------------------------------
 // Title bar (drawn in the client area; window.cpp does the hit testing)
 //---------------------------------------------------------------------------
+// Room for the GitHub button left of the caption buttons, in client pixels.
+static ImRect GitHubButtonRect()
+{
+	float right = ImGui::GetMainViewport()->Size.x - AppCaptionButtonWidth() * 3 - S(4), top = IM_ROUND((AppCaptionHeight() - S(32)) * 0.5f);
+	return ImRect(IM_ROUND(right - S(40)), top, IM_ROUND(right), top + S(32));
+}
+
+bool AppTitleBarItemAt(float x, float y) { return ImGui::GetCurrentContext() && GitHubButtonRect().Contains(ImVec2(x, y)); }
+
 static void DrawTitleBar()
 {
 	const Palette &c = Colors();
 	ImDrawList *dl = ImGui::GetWindowDrawList();
 	ImVec2 origin = ImGui::GetWindowPos();
 	float height = AppCaptionHeight(), buttonWidth = AppCaptionButtonWidth(), width = ImGui::GetWindowWidth();
-	bool active = AppWindowActive();
-	ImVec4 text = active ? c.text : c.textDisabled;
-	float iconY = IM_ROUND(origin.y + (height - FontBody->FontSize) * 0.5f);
-	float textY = IM_ROUND(origin.y + (height - FontStrong->FontSize) * 0.5f);
+	ImVec4 text = AppWindowActive() ? c.text : c.textDisabled;
 
-	float iconX = origin.x + S(24);
-	float iconW = FontBody->CalcTextSizeA(FontBody->FontSize, FLT_MAX, 0.0f, ICON_MONITOR).x;
-	dl->AddText(FontBody, FontBody->FontSize, ImVec2(iconX, iconY), ImGui::GetColorU32(active ? c.accent : c.textDisabled), ICON_MONITOR);
-	dl->AddText(FontStrong, FontStrong->FontSize, ImVec2(iconX + iconW + S(10), textY), ImGui::GetColorU32(text), "ResolutionHub");
+	float x = origin.x + S(16);
+	DrawAppIcon(dl, ImVec2(IM_ROUND(x), IM_ROUND(origin.y + (height - S(20)) * 0.5f)));
+	x += S(30);
+	float nameY = IM_ROUND(origin.y + (height - FontStrong->FontSize) * 0.5f);
+	auto part = [&](ImFont *font, ImVec4 color, const char *s) {
+		dl->AddText(font, font->FontSize, ImVec2(IM_ROUND(x), IM_ROUND(nameY + BaselineOffset(FontStrong, font))), ImGui::GetColorU32(color), s);
+		x += font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, s).x + S(8);
+	};
+	part(FontStrong, text, "ResolutionHub");
+	part(FontSmall, c.textDisabled, "v" CRU_MODERN_VERSION);
+	part(FontSmall, c.textDisabled, "by neonekki");
+
+	ImRect git = GitHubButtonRect();
+	ImGui::SetCursorPos(git.Min);
+	bool open = ImGui::InvisibleButton("Open on GitHub", git.GetSize(), ImGuiButtonFlags_EnableNav);
+	if (ImGui::IsItemHovered() || ImGui::IsItemActive())
+		dl->AddRectFilled(git.Min, git.Max, ImGui::GetColorU32(ImGui::IsItemActive() ? c.activeFill : c.hoverFill), S(6));
+	DrawGitHubMark(dl, ImVec2(IM_ROUND(git.Min.x + S(12)), IM_ROUND(git.Min.y + S(8))), ImGui::GetColorU32(text));
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+		Tooltip("Open on GitHub");
+	if (open)
+		store::OpenInExplorer("https://github.com/neonekki/ResolutionHub");
 
 	const char *glyphs[] = {ICON_MINIMIZE, AppMaximized() ? ICON_RESTORE_W : ICON_MAXIMIZE, ICON_CLOSE};
 	CaptionButton ids[] = {CaptionMin, CaptionMax, CaptionClose};
@@ -379,100 +414,69 @@ static void DrawTitleBar()
 	{
 		ImVec2 a(origin.x + width - buttonWidth * (3 - i), origin.y), b(a.x + buttonWidth, origin.y + height);
 		bool hot = AppCaptionHover() == ids[i], down = AppCaptionPressed() == ids[i];
-		ImVec4 glyph = text;
+		ImU32 glyph = ImGui::GetColorU32(text);
 		if (ids[i] == CaptionClose && (hot || down))
 		{
-			ImVec4 bg = c.oled
-				? (down ? c.accentActive : c.accent)
-				: ImVec4(c.danger.x, c.danger.y, c.danger.z, down ? 0.80f : 0.95f);
-			dl->AddRectFilled(a, b, ImGui::GetColorU32(bg));
-			glyph = c.oled ? c.onAccent : (c.dark ? c.background : c.onAccent);
+			dl->AddRectFilled(a, b, down ? IM_COL32(196, 43, 28, 230) : IM_COL32(196, 43, 28, 255)); // Windows' own close red
+			glyph = IM_COL32_WHITE;
 		}
 		else if (hot || down)
 			dl->AddRectFilled(a, b, ImGui::GetColorU32(down ? c.activeFill : c.hoverFill));
 		ImVec2 size = capFont->CalcTextSizeA(capFont->FontSize, FLT_MAX, 0.0f, glyphs[i]);
-		dl->AddText(capFont, capFont->FontSize, ImVec2(IM_ROUND(a.x + (buttonWidth - size.x) * 0.5f), IM_ROUND(a.y + (height - size.y) * 0.5f)), ImGui::GetColorU32(glyph), glyphs[i]);
+		dl->AddText(capFont, capFont->FontSize, ImVec2(IM_ROUND(a.x + (buttonWidth - size.x) * 0.5f), IM_ROUND(a.y + (height - size.y) * 0.5f)), glyph, glyphs[i]);
 	}
 }
 
 //---------------------------------------------------------------------------
-// Top bars: workspace tabs with the driver tools, and the device bar of a workspace
+// Sidebar: the workspaces, and Settings at the bottom
 //---------------------------------------------------------------------------
-static float TopTabWidth(const char *icon, const char *label, const char *tag)
-{
-	float tagW = tag ? FontSmall->CalcTextSizeA(FontSmall->FontSize, FLT_MAX, 0.0f, tag).x + S(12) : 0.0f;
-	return S(12) + ImGui::CalcTextSize(icon).x + S(7) + FontStrong->CalcTextSizeA(FontStrong->FontSize, FLT_MAX, 0.0f, label).x + (tag ? S(7) + tagW : 0.0f) + S(12);
-}
-
-// One tab of the top bar. The selected tab's pill is drawn by DrawNavBar so it can slide between tabs.
-static bool TopTab(const char *icon, const char *label, const char *tag, bool selected, const char *tooltip, float height, ImRect *rect)
+static bool NavItem(const char *icon, const char *label, const char *tag, bool selected, const char *tooltip)
 {
 	const Palette &c = Colors();
-	ImGui::PushID(label);
-	const float padX = S(12), gap = S(7), tagPadX = S(6);
-	const float textW = FontStrong->CalcTextSizeA(FontStrong->FontSize, FLT_MAX, 0.0f, label).x;
-	const float iconW = ImGui::CalcTextSize(icon).x;
-	const float tagW = tag ? FontSmall->CalcTextSizeA(FontSmall->FontSize, FLT_MAX, 0.0f, tag).x + tagPadX * 2.0f : 0.0f;
-	const float w = TopTabWidth(icon, label, tag);
-	ImVec2 p = ImGui::GetCursorScreenPos();
-	bool clicked = ImGui::InvisibleButton("##tab", ImVec2(w, height));
-	bool hovered = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+	ImVec2 p = ImGui::GetCursorScreenPos(), size(ImGui::GetContentRegionAvail().x, S(36)), b(p.x + size.x, p.y + size.y);
+	bool clicked = ImGui::InvisibleButton(label, size, ImGuiButtonFlags_EnableNav);
+	bool hovered = ImGui::IsItemHovered();
 	ImDrawList *dl = ImGui::GetWindowDrawList();
-
-	const float pillH = ImGui::GetFrameHeight();
-	const float pillY = IM_ROUND(p.y + (height - pillH) * 0.5f);
-	*rect = ImRect(ImVec2(p.x, pillY), ImVec2(p.x + w, pillY + pillH));
-	float hot = Smooth(ImGui::GetItemID(), !selected && (hovered || held) ? 1.0f : 0.0f);
-	if (hot > 0)
+	float on = Smooth(ImGui::GetItemID() + 1, selected ? 1.0f : 0.0f), hot = Smooth(ImGui::GetItemID(), hovered ? 1.0f : 0.0f);
+	ImVec4 fill = Lerp(c.hoverFill, c.sidebarSelected, on);
+	fill.w *= ImMax(on, hot);
+	dl->AddRectFilled(p, b, ImGui::GetColorU32(fill), S(6));
+	if (on > 0.01f)
 	{
-		ImVec4 fill = held ? c.activeFill : c.hoverFill;
-		fill.w *= hot;
-		dl->AddRectFilled(rect->Min, rect->Max, ImGui::GetColorU32(fill), S(10));
+		float h = S(16) * on, y = p.y + (size.y - h) * 0.5f;
+		dl->AddRectFilled(ImVec2(p.x, y), ImVec2(p.x + S(3), y + h), ImGui::GetColorU32(c.accent), S(1.5f));
 	}
-
-	float on = Smooth(ImGui::GetItemID() + 7, selected ? 1.0f : 0.0f);
-	ImVec4 labelCol = Lerp(hovered ? c.text : c.textSecondary, c.text, on);
-	ImVec4 iconCol = Lerp(labelCol, c.accent, on);
-	float x = p.x + padX;
-	dl->AddText(ImVec2(x, IM_ROUND(p.y + (height - ImGui::GetTextLineHeight()) * 0.5f)), ImGui::GetColorU32(iconCol), icon);
-	x += iconW + gap;
-	dl->AddText(FontStrong, FontStrong->FontSize, ImVec2(x, IM_ROUND(p.y + (height - FontStrong->FontSize) * 0.5f)), ImGui::GetColorU32(labelCol), label);
-	x += textW + gap;
+	ImU32 text = ImGui::GetColorU32(Lerp(c.textSecondary, c.text, ImMax(on, hot)));
+	dl->AddText(ImVec2(IM_ROUND(p.x + S(12)), IM_ROUND(p.y + (size.y - FontBody->FontSize) * 0.5f)), text, icon);
+	float textY = IM_ROUND(p.y + (size.y - FontNav->FontSize) * 0.5f);
+	dl->AddText(FontNav, FontNav->FontSize, ImVec2(IM_ROUND(p.x + S(40)), textY), text, label);
 	if (tag)
 	{
-		float th = FontSmall->FontSize + S(4);
-		ImVec2 ta(x, IM_ROUND(p.y + (height - th) * 0.5f)), tb(x + tagW, ta.y + th);
-		ImVec4 tagBg = Lerp(ImVec4(c.text.x, c.text.y, c.text.z, c.dark ? 0.06f : 0.05f), ImVec4(c.accent.x, c.accent.y, c.accent.z, c.dark ? 0.16f : 0.12f), on);
-		ImVec4 tagBorder = Lerp(c.layerBorder, ImVec4(c.accent.x, c.accent.y, c.accent.z, c.dark ? 0.36f : 0.28f), on);
-		dl->AddRectFilled(ta, tb, ImGui::GetColorU32(tagBg), S(4));
-		dl->AddRect(ta, tb, ImGui::GetColorU32(tagBorder), S(4));
-		dl->AddText(FontSmall, FontSmall->FontSize, ImVec2(IM_ROUND(ta.x + tagPadX), IM_ROUND(ta.y + S(2))), ImGui::GetColorU32(Lerp(c.textSecondary, c.accent, on)), tag);
+		float w = FontSmall->CalcTextSizeA(FontSmall->FontSize, FLT_MAX, 0.0f, tag).x;
+		dl->AddText(FontSmall, FontSmall->FontSize, ImVec2(IM_ROUND(b.x - S(12) - w), IM_ROUND(textY + BaselineOffset(FontNav, FontSmall))), ImGui::GetColorU32(c.textDisabled), tag);
 	}
 	if (tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-		ImGui::SetTooltip("%s", tooltip);
-	ImGui::PopID();
+		Tooltip("%s", tooltip);
 	return clicked;
 }
 
+static void DrawSidebar()
+{
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, S(4)));
+	if (NavItem(ICON_HOME, "Home", nullptr, state.ws == WsHome, nullptr))
+		state.ws = WsHome;
+	if (NavItem(ICON_MONITOR, "Monitors", "CRU", state.ws == WsMonitors, "Monitor overrides: resolutions, refresh rates, timings and EDID data (Custom Resolution Utility)"))
+		state.ws = WsMonitors;
+	if (NavItem(ICON_CALC, "Scaled resolutions", "SRE", state.ws == WsScaled, "Resolutions the GPU scales to your panel (Scaled Resolution Editor)"))
+		state.ws = WsScaled;
+	ImGui::SetCursorPosY(ImGui::GetWindowHeight() - S(8) - S(36));
+	if (NavItem(ICON_SETTINGS, "Settings", nullptr, state.ws == WsSettings, "Appearance, auto-revert and updates"))
+		state.ws = WsSettings;
+	ImGui::PopStyleVar();
+}
 bool DeviceChip(const char *icon, const char *label, const char *secondary, bool selected, bool dim, const char *tooltip)
 {
 	const Palette &c = Colors();
-	auto ellipsize = [](ImFont *font, const char *text, float maxW, bool *cut) -> std::string {
-		*cut = false;
-		if (!text || !*text)
-			return {};
-		if (font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, text).x <= maxW)
-			return text;
-		*cut = true;
-		const char *dots = "...";
-		float dotsW = font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, dots).x;
-		const char *end = text;
-		font->CalcTextSizeA(font->FontSize, ImMax(0.0f, maxW - dotsW), 0.0f, text, nullptr, &end);
-		while (end > text && end[-1] == ' ')
-			end--;
-		return std::string(text, end) + dots;
-	};
-
 	ImGui::PushID(label); // callers push the index, so equal names stay distinct
 	const float h = S(44), padL = S(14), padR = S(12), iconGap = S(10);
 	const float rawTextW = ImMax(FontStrong->CalcTextSizeA(FontStrong->FontSize, FLT_MAX, 0.0f, label).x,
@@ -480,7 +484,7 @@ bool DeviceChip(const char *icon, const char *label, const char *secondary, bool
 	const float iconW = ImGui::CalcTextSize(icon).x;
 	const float w = ImClamp(padL + iconW + iconGap + rawTextW + padR, S(148), S(280));
 	ImVec2 p = ImGui::GetCursorScreenPos();
-	bool clicked = ImGui::InvisibleButton("##chip", ImVec2(w, h));
+	bool clicked = ImGui::InvisibleButton("##chip", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
 	bool hovered = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
 	ImDrawList *dl = ImGui::GetWindowDrawList();
 	ImVec2 b(p.x + w, p.y + h);
@@ -488,14 +492,14 @@ bool DeviceChip(const char *icon, const char *label, const char *secondary, bool
 	// Hover and selection fade; the accent bar grows from the middle.
 	ImGuiID chipId = ImGui::GetItemID();
 	float hot = Smooth(chipId, hovered ? 1.0f : 0.0f), on = Smooth(chipId + 3, selected ? 1.0f : 0.0f);
-	ImVec4 fill = held ? c.activeFill : Lerp(Lerp(c.card, c.hoverFill, hot), c.sidebarSelected, on);
+	ImVec4 fill = held ? c.controlActive : Lerp(Lerp(c.card, c.cardHover, hot), c.cardHover, on);
 	ImVec4 border = Lerp(Lerp(c.cardBorder, c.controlBorder, hot), c.controlBorderStrong, on);
-	dl->AddRectFilled(p, b, ImGui::GetColorU32(fill), S(12));
-	dl->AddRect(p, b, ImGui::GetColorU32(border), S(12));
+	dl->AddRectFilled(p, b, ImGui::GetColorU32(fill), S(8));
+	dl->AddRect(p, b, ImGui::GetColorU32(border), S(8));
 	if (on > 0.01f)
 	{
-		float barH = S(20) * on;
-		ImVec2 barA(p.x + S(3), IM_ROUND(p.y + (h - barH) * 0.5f));
+		float barH = S(16) * on;
+		ImVec2 barA(p.x + S(4), IM_ROUND(p.y + (h - barH) * 0.5f));
 		dl->AddRectFilled(barA, ImVec2(barA.x + S(3), barA.y + barH), ImGui::GetColorU32(c.accent), S(1.5f));
 	}
 
@@ -509,29 +513,22 @@ bool DeviceChip(const char *icon, const char *label, const char *secondary, bool
 	const float tx = p.x + padL + iconW + iconGap;
 	const float maxTextW = ImMax(S(24), b.x - padR - tx);
 	bool labelCut = false, secCut = false;
-	std::string shownLabel = ellipsize(FontStrong, label, maxTextW, &labelCut);
-	std::string shownSec = ellipsize(FontSmall, secondary, maxTextW, &secCut);
+	std::string shownLabel = Ellipsize(FontStrong, label, maxTextW, &labelCut);
+	std::string shownSec = Ellipsize(FontSmall, secondary, maxTextW, &secCut);
 	dl->AddText(FontStrong, FontStrong->FontSize, ImVec2(tx, y), ImGui::GetColorU32(titleCol), shownLabel.c_str());
 	dl->AddText(FontSmall, FontSmall->FontSize, ImVec2(tx, y + lineH + lineGap), ImGui::GetColorU32(secCol), shownSec.c_str());
 
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
 	{
 		if ((labelCut || secCut) && tooltip)
-			ImGui::SetTooltip("%s\n%s\n\n%s", label, secondary, tooltip);
+			Tooltip("%s\n%s\n\n%s", label, secondary, tooltip);
 		else if (tooltip)
-			ImGui::SetTooltip("%s", tooltip);
+			Tooltip("%s", tooltip);
 		else if (labelCut || secCut)
-			ImGui::SetTooltip("%s\n%s", label, secondary);
+			Tooltip("%s\n%s", label, secondary);
 	}
 	ImGui::PopID();
 	return clicked;
-}
-
-void OpenSettings()
-{
-	if (state.ws != WsSettings)
-		state.settingsReturn = state.ws;
-	state.ws = WsSettings;
 }
 
 void OpenMonitor(const std::string &edidId)
@@ -545,64 +542,6 @@ void OpenMonitor(const std::string &edidId)
 			state.current = i;
 			return;
 		}
-}
-
-static void DrawNavBar(float height)
-{
-	const Palette &c = Colors();
-	struct Tab
-	{
-		const char *icon, *label, *tag, *tooltip;
-		Workspace ws;
-	} tabs[] = {
-		{ICON_HOME, "Home", nullptr, nullptr, WsHome},
-		{ICON_MONITOR, "Monitors", "CRU", "Monitor overrides: resolutions, refresh rates, timings and EDID data (Custom Resolution Utility)", WsMonitors},
-		{ICON_CALC, "Scaled resolutions", "SRE", "Resolutions the GPU scales to your panel (Scaled Resolution Editor)", WsScaled},
-	};
-	const float gap = S(4);
-	float total = gap * 2;
-	for (const Tab &t : tabs)
-		total += TopTabWidth(t.icon, t.label, t.tag);
-
-	// Sliding pill: drawn first, under the tabs, at last frame's position of the selected tab.
-	static ImRect last[3];
-	ImDrawList *dl = ImGui::GetWindowDrawList();
-	ImGuiID pillId = ImGui::GetID("##pill");
-	int sel = -1;
-	for (int i = 0; i < 3; i++)
-		if (tabs[i].ws == state.ws)
-			sel = i;
-	float show = Smooth(pillId + 2, sel >= 0 ? 1.0f : 0.0f);
-	if (sel >= 0 && last[sel].GetWidth() > 0)
-	{
-		float x0 = Smooth(pillId, last[sel].Min.x, 22.0f), x1 = Smooth(pillId + 1, last[sel].Max.x, 22.0f);
-		ImVec4 fill = c.sidebarSelected, border = c.cardBorder, line = c.accent;
-		fill.w *= show, border.w *= show, line.w *= show;
-		ImVec2 a(x0, last[sel].Min.y), b(x1, last[sel].Max.y);
-		dl->AddRectFilled(a, b, ImGui::GetColorU32(fill), S(10));
-		dl->AddRect(a, b, ImGui::GetColorU32(border), S(10));
-		dl->AddRectFilled(ImVec2(x0 + S(12), ImGui::GetWindowPos().y + height - S(2)), ImVec2(x1 - S(12), ImGui::GetWindowPos().y + height), ImGui::GetColorU32(line), S(1));
-	}
-
-	ImGui::SetCursorPosX(IM_ROUND((ImGui::GetWindowWidth() - total) * 0.5f));
-	for (int i = 0; i < 3; i++)
-	{
-		if (i)
-			ImGui::SameLine(0, gap);
-		ImGui::SetCursorPosY(0);
-		if (TopTab(tabs[i].icon, tabs[i].label, tabs[i].tag, state.ws == tabs[i].ws, tabs[i].tooltip, height, &last[i]))
-			state.ws = tabs[i].ws;
-	}
-
-	// Settings on the right edge of the content rail.
-	float w = ButtonWidth("Settings", ICON_SETTINGS);
-	ImGui::SameLine(ImGui::GetWindowWidth() - w - S(24));
-	ImGui::SetCursorPosY(IM_ROUND((height - ImGui::GetFrameHeight()) * 0.5f));
-	bool pressed = state.ws == WsSettings ? AccentButton("Settings", true, ICON_SETTINGS, w) : Button("Settings", true, ICON_SETTINGS, w);
-	if (pressed)
-		OpenSettings();
-	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-		ImGui::SetTooltip("Appearance, auto-revert and updates");
 }
 
 static void DrawMonitorBar()
@@ -647,6 +586,35 @@ static void DrawMonitorBar()
 	}
 }
 
+// The displays of the Monitors workspace, scrolling sideways when they do not fit.
+static void DrawDeviceBar()
+{
+	int hidden = 0;
+	for (int i = 0; i < state.list->GetCount(); i++)
+		hidden += !state.list->Get(i)->IsActive();
+	std::string checkLabel = Format("Show disconnected (%d)", hidden);
+	const float checkW = hidden ? ImGui::GetTextLineHeight() + S(4) + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(checkLabel.c_str()).x : 0;
+	const float width = ImGui::GetContentRegionAvail().x, x = ImGui::GetCursorPosX(), y = ImGui::GetCursorPosY();
+
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+	ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, S(4));
+	ImGui::BeginChild("##devicebar", ImVec2(hidden ? ImMax(S(120), width - checkW - S(12)) : width, S(44) + S(8)), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoBackground);
+	ImGui::PopStyleVar(2);
+	DrawMonitorBar();
+	ImGui::EndChild();
+
+	if (hidden)
+	{
+		ImVec2 after = ImGui::GetCursorPos();
+		ImGui::SetCursorPos(ImVec2(x + width - checkW, y + (S(44) - ImGui::GetFrameHeight()) * 0.5f));
+		bool show = state.showDisconnected;
+		if (FrameCheck(checkLabel.c_str(), show, &show))
+			state.showDisconnected = show;
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+			Tooltip("Displays that are not plugged in now. Their overrides still apply when they are.");
+		ImGui::SetCursorPos(after);
+	}
+}
 //---------------------------------------------------------------------------
 // Resolutions page (left and right halves of TDisplayForm)
 //---------------------------------------------------------------------------
@@ -873,7 +841,7 @@ static void DrawExtensions(DisplayClass *d, bool enabled, float height)
 		}
 		ListResult r = ListBox("##extensions", items, &extensionSel, 0, enabled);
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-			ImGui::SetTooltip("CTA-861 blocks hold HDMI, audio, HDR, FreeSync and TV resolutions. Edit a block to change them.");
+			Tooltip("CTA-861 blocks hold HDMI, audio, HDR, FreeSync and TV resolutions. Edit a block to change them.");
 		if (extensionSel >= list->GetCount())
 			extensionSel = -1;
 		int s = extensionSel;
@@ -920,7 +888,6 @@ static void DrawHeader(DisplayClass *d)
 {
 	const Palette &c = Colors();
 	bool enabled = d->DisplayDeletePossible();
-	CenterBegin("##hdr_actions");
 
 	// The original buttons above the lists: Edit... Copy Paste Delete Import... Export...
 	if (Button("Edit", enabled, ICON_EDIT))
@@ -930,7 +897,7 @@ static void DrawHeader(DisplayClass *d)
 		OpenPropertiesEditor(properties, [](PropertiesClass &v) { state.D()->SetProperties(v); detailedSel = -1; });
 	}
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-		ImGui::SetTooltip("Display properties: product ID, name, serial number, range limits, color formats");
+		Tooltip("Display properties: product ID, name, serial number, range limits, color formats");
 	ImGui::SameLine();
 	if (Button("Copy", enabled && d->DisplayCopyPossible(), ICON_COPY))
 		d->DisplayCopy();
@@ -938,7 +905,7 @@ static void DrawHeader(DisplayClass *d)
 	if (Button("Paste", enabled && d->DisplayPastePossible(), ICON_PASTE))
 		d->DisplayPaste();
 	ImGui::SameLine();
-	if (Button(enabled ? "Delete" : "Keep", true, enabled ? ICON_DELETE : ICON_UNDO))
+	if (enabled ? DangerButton("Delete", true, ICON_DELETE) : Button("Keep", true, ICON_UNDO))
 	{
 		if (enabled)
 			d->DisplayDelete();
@@ -947,7 +914,7 @@ static void DrawHeader(DisplayClass *d)
 	}
 	ImVec2 delMin = ImGui::GetItemRectMin(), delMax = ImGui::GetItemRectMax();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-		ImGui::SetTooltip(enabled ? "Remove this display's override when you save" : "Keep this display's override");
+		Tooltip(enabled ? "Remove this display's override when you save" : "Keep this display's override");
 
 	// Subtle vertical divider between clipboard/display actions and file I/O.
 	float frameH = ImGui::GetFrameHeight();
@@ -959,12 +926,12 @@ static void DrawHeader(DisplayClass *d)
 	if (Button("Import", enabled, ICON_OPEN))
 		Import();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-		ImGui::SetTooltip("Load an EDID from a .bin, .dat, .inf, .txt, .csv or exported .exe file");
+		Tooltip("Load an EDID from a .bin, .dat, .inf, .txt, .csv or exported .exe file");
 	ImGui::SameLine();
 	if (Button("Export", enabled, ICON_EXPORT))
 		Export();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-		ImGui::SetTooltip("Save this display's EDID to a file, or as a standalone installer .exe");
+		Tooltip("Save this display's EDID to a file, or as a standalone installer .exe");
 	ImVec2 expMax = ImGui::GetItemRectMax();
 	float div2X = expMax.x + S(8);
 	ImGui::GetWindowDrawList()->AddLine(ImVec2(div2X, divTop), ImVec2(div2X, divTop + S(16)), ImGui::GetColorU32(c.layerBorder));
@@ -976,14 +943,6 @@ static void DrawHeader(DisplayClass *d)
 	ImGui::SameLine();
 	if (IconButton("redo", ICON_REDO, "Redo (Ctrl+Y)", !h.redo.empty()))
 		Redo();
-	if (info::Find(state.DeviceId()))
-	{
-		float div3X = ImGui::GetItemRectMax().x + S(8);
-		ImGui::GetWindowDrawList()->AddLine(ImVec2(div3X, divTop), ImVec2(div3X, divTop + S(16)), ImGui::GetColorU32(c.layerBorder));
-		ImGui::SameLine(0, S(16));
-		DrawLiveStrip(state.DeviceId());
-	}
-	CenterEnd("##hdr_actions");
 }
 
 // Fluent "pivot" tabs: text with an accent underline under the selected one.
@@ -1011,7 +970,6 @@ static void DrawTabs()
 
 	static ImRect rects[8];
 	int index = 0, sel = 0;
-	CenterBegin("##page_tabs");
 	for (auto &t : tabs)
 	{
 		if (state.page == t.page)
@@ -1023,19 +981,19 @@ static void DrawTabs()
 		float extra = t.advanced ? badgeW + S(8) : 0;
 		float w = labelSize.x + extra + S(24);
 		ImVec2 p = ImGui::GetCursorScreenPos();
-		if (ImGui::InvisibleButton("##tab", ImVec2(w, height)))
+		if (ImGui::InvisibleButton("##tab", ImVec2(w, height), ImGuiButtonFlags_EnableNav))
 			state.page = t.page;
 		bool hovered = ImGui::IsItemHovered();
 		bool held = ImGui::IsItemActive();
 		if (hovered && !selected)
-			dl->AddRectFilled(ImVec2(p.x, p.y + S(2)), ImVec2(p.x + w, p.y + height - S(4)), ImGui::GetColorU32(held ? c.activeFill : c.hoverFill), S(8));
+			dl->AddRectFilled(ImVec2(p.x, p.y + S(2)), ImVec2(p.x + w, p.y + height - S(4)), ImGui::GetColorU32(held ? c.activeFill : c.hoverFill), S(6));
 		float ty = IM_ROUND(p.y + (height - S(2) - labelSize.y) * 0.5f);
 		dl->AddText(tabFont, tabFont->FontSize, ImVec2(p.x + S(12), ty), ImGui::GetColorU32(selected || hovered ? c.text : c.textSecondary), t.label);
 		if (t.advanced)
 		{
 			ImVec2 a(p.x + S(12) + labelSize.x + S(8), IM_ROUND(p.y + (height - S(2) - badgeH) * 0.5f));
 			ImVec2 b(a.x + badgeW, a.y + badgeH);
-			float r = badgeH * 0.5f;
+			float r = S(6);
 			dl->AddRectFilled(a, b, ImGui::GetColorU32(ImVec4(c.accent.x, c.accent.y, c.accent.z, c.dark ? 0.16f : 0.12f)), r);
 			dl->AddRect(a, b, ImGui::GetColorU32(ImVec4(c.accent.x, c.accent.y, c.accent.z, c.dark ? 0.36f : 0.28f)), r);
 			dl->AddText(FontSmall, FontSmall->FontSize, ImVec2(IM_ROUND(a.x + badgePad.x), IM_ROUND(a.y + badgePad.y)), ImGui::GetColorU32(c.accent), "Advanced");
@@ -1045,7 +1003,6 @@ static void DrawTabs()
 			ImGui::SameLine(0, S(4));
 		ImGui::PopID();
 	}
-	CenterEnd("##page_tabs");
 	// Underline slides to the selected tab.
 	ImGuiID lineId = ImGui::GetID("##tabline");
 	float x0 = Smooth(lineId, rects[sel].Min.x + S(12), 22.0f), x1 = Smooth(lineId + 1, rects[sel].Max.x - S(12), 22.0f);
@@ -1074,14 +1031,14 @@ int SaveFooter(int dirty, const char *noun, const char *tool)
 		RunTool(L"--restart");
 	}
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-		ImGui::SetTooltip("restart64.exe\nRestarts the graphics driver so saved changes take effect.");
+		Tooltip("restart64.exe\nRestarts the graphics driver so saved changes take effect.");
 	ImGui::SameLine();
 	ImGui::SetCursorPosY(rowY);
-	if (Button("Reset all", true, ICON_REPAIR))
+	if (DangerButton("Reset all", true, ICON_REPAIR))
 		RunTool(L"--reset-all");
 	float leftEndX = ImGui::GetItemRectMax().x - winX;
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-		ImGui::SetTooltip("reset-all.exe\nRemoves the monitor overrides of every display. Scaled resolutions are not touched.");
+		Tooltip("reset-all.exe\nRemoves the monitor overrides of every display. Scaled resolutions are not touched.");
 
 	// Right: Cancel, Apply, OK, like the original dialog buttons.
 	const char *labels[] = {"Cancel", "Apply", "OK"};
@@ -1090,13 +1047,16 @@ int SaveFooter(int dirty, const char *noun, const char *tool)
 		Format("%s: OK, without closing\nWrites the changes to the registry. Ctrl+S", tool),
 		Format("%s: OK, then restart64.exe\nWrites the changes, restarts the driver, and goes back to the old settings after %d seconds unless you press Keep.", tool, state.settings.autoRevertSeconds),
 	};
-	float bw = S(104);
+	const bool narrow = ImGui::GetContentRegionAvail().x < S(760);
+	float bw = narrow ? S(80) : S(104);
 	float total = bw * 3 + ImGui::GetStyle().ItemSpacing.x * 2;
 	float rightStartX = ImGui::GetContentRegionMax().x - total;
 
 	// Middle: unsaved status, centered horizontally and vertically aligned with the buttons.
 	std::string status = dirty ? Format(ICON_WARNING "  %d %s%s with unsaved changes", dirty, noun, dirty == 1 ? "" : "s")
 	                           : std::string(ICON_CHECK "  All changes saved");
+	if (narrow)
+		status = dirty ? Format(ICON_WARNING "  %d unsaved", dirty) : std::string(ICON_CHECK "  Saved");
 	float statusW = ImGui::CalcTextSize(status.c_str()).x;
 	float centerX = (ImGui::GetContentRegionMax().x - statusW) * 0.5f;
 	float minX = leftEndX + S(16);
@@ -1117,7 +1077,7 @@ int SaveFooter(int dirty, const char *noun, const char *tool)
 		if (hit)
 			pressed = i + 1;
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("%s", tips[i].c_str());
+			Tooltip("%s", tips[i].c_str());
 	}
 	return pressed;
 }
@@ -1232,6 +1192,27 @@ static void DrawFlow()
 			Revert();
 		break;
 	}
+	case FlowAskClose:
+	{
+		BeginFlowDialog("Save changes before closing?");
+		ImGui::TextWrapped("Changes you do not save are lost.");
+		ImGui::Spacing();
+		bool keys = !ImGui::GetIO().NavVisible; // else Enter presses the focused button
+		bool save = AccentButton("Save", true, ICON_SAVE) || (keys && ImGui::IsKeyPressed(ImGuiKey_Enter, false));
+		ImGui::SameLine();
+		bool discard = Button("Don't save");
+		ImGui::SameLine();
+		bool cancel = Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+		EndFlowDialog();
+		if (save || discard || cancel)
+			flow = closeReturn;
+		if ((save && SaveForClose()) || discard)
+		{
+			closing = true;
+			PostMessageW(AppWindow(), WM_CLOSE, 0, 0);
+		}
+		break;
+	}
 	case FlowToolRunning:
 		BeginFlowDialog("Running tool...");
 		ImGui::TextColored(c.textSecondary, "Finish in the tool's window.");
@@ -1317,29 +1298,15 @@ bool AppRequestClose()
 {
 	if (flow == FlowRestarting || flow == FlowReverting || flow == FlowCountdown)
 		return false;
-	if (!state.AnyDirty() && !ScaledDirty())
+	if (closing || (!state.AnyDirty() && !ScaledDirty()))
 		return true;
-	switch (MessageBoxW(AppWindow(), L"Save changes before closing?", L"ResolutionHub", MB_YESNOCANCEL | MB_ICONQUESTION))
-	{
-	case IDYES:
-		if (state.AnyDirty())
-		{
-			std::string error = WriteMonitors();
-			if (!error.empty())
-			{
-				MessageBoxW(AppWindow(), Wide(error).c_str(), L"Error", MB_ICONERROR);
-				return false;
-			}
-			if (ScaledDirty()) // the window stays open if that save fails
-				reloadPending = true, Reload();
-		}
-		return !ScaledDirty() || ScaledSave();
-	case IDNO:
-		return true;
-	}
+	if (flow != FlowAskClose)
+		closeReturn = flow;
+	flow = FlowAskClose;
+	if (IsIconic(AppWindow())) // closed from the taskbar: show the question
+		ShowWindow(AppWindow(), SW_RESTORE);
 	return false;
 }
-
 void AppShutdown() {}
 
 void AppTick()
@@ -1403,9 +1370,11 @@ void AppFrame()
 	DisplayClass *d = state.D();
 	bool enabled = d->DisplayDeletePossible();
 
-	if (ImTextureID web = AppBackground(false))
-		ImGui::GetBackgroundDrawList()->AddImage(web, vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y));
-
+	if (AppWebVisible())
+	{
+		ImVec2 mouse = ImGui::GetIO().MousePos;
+		DrawWebBackground(ImGui::GetBackgroundDrawList(), vp->Size, AppWindowActive() ? mouse : ImVec2(-1, -1), AppWebTime());
+	}
 	bool blocked = EditorOpen() || flow != FlowNone;
 	if (!blocked && state.ws == WsMonitors)
 	{
@@ -1429,74 +1398,21 @@ void AppFrame()
 	ImGui::PopStyleVar();
 
 	DrawTitleBar();
-	float top = AppCaptionHeight();
+	const float top = AppCaptionHeight(), side = S(220);
 	ImVec2 origin = ImGui::GetWindowPos();
 	ImDrawList *dl = ImGui::GetWindowDrawList();
-	float width = vp->WorkSize.x;
 
-	// Row 1: workspace tabs and driver tools.
-	float navH = S(46);
-	Glass(dl, ImVec2(origin.x, origin.y + top), ImVec2(origin.x + width, origin.y + top + navH), c.layer);
-	dl->AddLine(ImVec2(origin.x, origin.y + top + navH - 1.0f), ImVec2(origin.x + width, origin.y + top + navH - 1.0f), ImGui::GetColorU32(c.layerBorder));
 	ImGui::SetCursorPos(ImVec2(0, top));
-	ImGui::BeginChild("##navbar", ImVec2(width, navH), 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
-	DrawNavBar(navH);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(8), S(8)));
+	ImGui::BeginChild("##sidebar", ImVec2(side, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
+	ImGui::PopStyleVar();
+	DrawSidebar();
 	ImGui::EndChild();
-	top += navH;
 
-	// Row 2 in a workspace: its devices (monitors or GPUs), scrolling sideways when they do not fit.
-	if (state.ws == WsMonitors || state.ws == WsScaled)
-	{
-		float barH = S(44) + S(12);
-		Glass(dl, ImVec2(origin.x, origin.y + top), ImVec2(origin.x + width, origin.y + top + barH), c.layer);
-		dl->AddLine(ImVec2(origin.x, origin.y + top + barH - 1.0f), ImVec2(origin.x + width, origin.y + top + barH - 1.0f), ImGui::GetColorU32(c.layerBorder));
-
-		int hidden = 0;
-		if (state.ws == WsMonitors)
-			for (int i = 0; i < state.list->GetCount(); i++)
-				hidden += !state.list->Get(i)->IsActive();
-		std::string checkLabel;
-		float checkW = 0, rightW = 0;
-		if (hidden)
-		{
-			checkLabel = Format("Show disconnected (%d)", hidden);
-			float checkBoxSz = ImGui::GetTextLineHeight() + S(6);
-			checkW = checkBoxSz + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(checkLabel.c_str()).x;
-			rightW = checkW + S(24) + S(12);
-		}
-
-		ImGui::SetCursorPos(ImVec2(0, top));
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(24), S(6)));
-		ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, S(4));
-		ImGui::BeginChild("##devicebar", ImVec2(ImMax(S(120), width - rightW), barH), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoBackground);
-		ImGui::PopStyleVar(2);
-		// Center the chips on the window, using last frame's width, without running under the checkbox.
-		static float chipsW[2];
-		int k = state.ws == WsMonitors ? 0 : 1;
-		float maxX = width - rightW - S(24) - chipsW[k];
-		if (chipsW[k] > 0 && maxX > S(24))
-			ImGui::SetCursorPosX(IM_ROUND(ImMin((width - chipsW[k]) * 0.5f, maxX)));
-		float chipsX = ImGui::GetCursorScreenPos().x;
-		if (state.ws == WsMonitors)
-			DrawMonitorBar();
-		else
-			DrawScaledDeviceBar();
-		chipsW[k] = ImGui::GetItemRectMax().x - chipsX;
-		ImGui::EndChild();
-
-		if (hidden)
-		{
-			ImGui::SetCursorPos(ImVec2(width - S(24) - checkW, top + S(6) + (S(44) - ImGui::GetFrameHeight()) * 0.5f));
-			bool show = state.showDisconnected;
-			if (FrameCheck(checkLabel.c_str(), show, &show))
-				state.showDisconnected = show;
-			if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-				ImGui::SetTooltip("Displays that are not plugged in now. Their overrides still apply when they are.");
-		}
-		top += barH;
-	}
-	dl->AddRectFilled(ImVec2(origin.x, origin.y + top), ImVec2(origin.x + width, origin.y + vp->WorkSize.y), ImGui::GetColorU32(c.layer));
-
+	// Content layer: only its top left corner and the two edges beside it are inside the window.
+	ImVec2 layerA(origin.x + side, origin.y + top), layerB(origin.x + vp->WorkSize.x + S(16), origin.y + vp->WorkSize.y + S(16));
+	dl->AddRectFilled(layerA, layerB, ImGui::GetColorU32(c.layer), S(8), ImDrawFlags_RoundCornersTopLeft);
+	dl->AddRect(layerA, layerB, ImGui::GetColorU32(c.layerBorder), S(8), ImDrawFlags_RoundCornersTopLeft);
 	// Page transition: the content fades and rises a few pixels when the workspace, display or tab changes.
 	static int lastKey = -1;
 	static double changedAt;
@@ -1509,10 +1425,10 @@ void AppFrame()
 	}
 	float tIn = ImMin(1.0f, (float)(ImGui::GetTime() - changedAt) / 0.22f);
 	float easeIn = 1 - (1 - tIn) * (1 - tIn) * (1 - tIn);
-	ImGui::SetCursorPos(ImVec2(0, top + (1 - easeIn) * S(10)));
+	ImGui::SetCursorPos(ImVec2(side, top + (1 - easeIn) * S(10)));
 	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.15f + 0.85f * easeIn);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(24), S(8)));
-	ImGui::BeginChild("##content", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse); // the page child scrolls
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(28), S(24)));
+	ImGui::BeginChild("##content", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse); // the page child scrolls
 	ImGui::PopStyleVar();
 
 	std::string newer = update::NewerTag();
@@ -1536,12 +1452,17 @@ void AppFrame()
 		ImGui::EndChild();
 		ImGui::PopStyleVar(); // page transition alpha
 		ImGui::End();
-		DrawEditors();
+		DrawEditors(flow == FlowNone);
 		DrawFlow();
 		DrawToast();
 		return;
 	}
 
+	const info::Display *live = info::Find(state.DeviceId());
+	PageTitle("Monitors", live ? LiveLine(*live).c_str() : "Resolutions, refresh rates, timings and EDID data of each display");
+	if (live && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+		Tooltip("%s\nWhat Windows is running right now, not what is in the editor. GPU: %s", LiveLine(*live).c_str(), live->gpu.c_str());
+	DrawDeviceBar();
 	DrawHeader(d);
 	DrawTabs();
 
@@ -1565,7 +1486,7 @@ void AppFrame()
 			float rowH = ImGui::GetTextLineHeight() + S(12);
 			float listH = rows * rowH + (rows - 1) * S(2) + S(8) + 2.0f;
 			float captionH = FontStrong->FontSize + st.ItemSpacing.y + S(4);
-			return S(24) + captionH + listH + st.ItemSpacing.y + ImGui::GetFrameHeight() + 2.0f;
+			return S(32) + captionH + listH + st.ItemSpacing.y + ImGui::GetFrameHeight() + 2.0f;
 		};
 		int detailedCount = 0;
 		if (enabled)
@@ -1586,7 +1507,7 @@ void AppFrame()
 
 		float avail = ImGui::GetContentRegionAvail().y - S(4);
 		float gaps = S(6) * 4; // cell padding above and below each row
-		float estH = S(200);
+		float estH = S(212);
 		float minRow = listCardHeight(2);
 		float wantRow1 = ImMax(listCardHeight(detailedCount), listCardHeight(standardCount));
 		float wantRow2 = ImMax(listCardHeight(extCount), estH);
@@ -1597,17 +1518,16 @@ void AppFrame()
 		float row1 = Smooth(ImGui::GetID("##row1"), wantRow1);
 		float row2 = Smooth(ImGui::GetID("##row2"), wantRow2);
 		ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(S(6), S(6)));
-		if (ImGui::BeginTable("##res", 2, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoPadOuterX))
+		// One column in a narrow window, where the refresh rate checkboxes do not fit in half the width.
+		if (ImGui::BeginTable("##res", ImGui::GetContentRegionAvail().x < S(760) ? 1 : 2, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoPadOuterX))
 		{
-			ImGui::TableNextRow();
-			ImGui::TableSetColumnIndex(0);
+			ImGui::TableNextColumn();
 			DrawDetailed(d, enabled, row1);
-			ImGui::TableSetColumnIndex(1);
+			ImGui::TableNextColumn();
 			DrawStandard(d, enabled, row1);
-			ImGui::TableNextRow();
-			ImGui::TableSetColumnIndex(0);
+			ImGui::TableNextColumn();
 			DrawExtensions(d, enabled, row2);
-			ImGui::TableSetColumnIndex(1);
+			ImGui::TableNextColumn();
 			DrawEstablished(d, enabled, row2);
 			ImGui::EndTable();
 		}
@@ -1630,7 +1550,7 @@ void AppFrame()
 	ImGui::PopStyleVar(); // page transition alpha
 	ImGui::End();
 
-	DrawEditors();
+	DrawEditors(flow == FlowNone);
 	DrawFlow();
 	DrawToast();
 }

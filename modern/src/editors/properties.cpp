@@ -58,7 +58,7 @@ public:
 			}
 		}
 		EndCard();
-		ImGui::Spacing();
+		CardGap();
 
 		// Color formats
 		if (p.ColorFormatsSupported())
@@ -91,7 +91,7 @@ public:
 				}
 			}
 			EndCard();
-			ImGui::Spacing();
+			CardGap();
 		}
 
 		// Name
@@ -105,7 +105,7 @@ public:
 				p.SetIncludeName(checked);
 		}
 		EndCard();
-		ImGui::Spacing();
+		CardGap();
 
 		// Serial number
 		if (BeginCard("serialnumber", "Serial number"))
@@ -118,7 +118,7 @@ public:
 				p.SetIncludeSerialNumber(checked);
 		}
 		EndCard();
-		ImGui::Spacing();
+		CardGap();
 
 		// Range limits
 		if (BeginCard("rangelimits", "Range limits"))

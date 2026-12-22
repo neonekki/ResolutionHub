@@ -1,4 +1,4 @@
-﻿// Home screen: live display cards on one grid, the two tool workspaces side by side, and a single tip line.
+// Home screen: live display cards on one grid, the two tool workspaces side by side, and a single tip line.
 #include <windows.h>
 #include "app_state.h"
 #include "core/display_info.h"
@@ -37,32 +37,6 @@ std::string Vrr(const info::Display &d)
 	return Format("Supported, %d-%d Hz (%s)", d.vrrMin, d.vrrMax, d.vrrSource.c_str());
 }
 
-// Visual baseline delta between two Segoe UI fonts loaded with -0.05 * size vertical centering.
-float BaselineOffset(ImFont *ref, ImFont *other)
-{
-	return (ref->Ascent - ref->FontSize * 0.05f) - (other->Ascent - other->FontSize * 0.05f);
-}
-
-std::string Ellipsize(ImFont *font, const char *text, float maxW, bool *truncated = nullptr)
-{
-	if (truncated)
-		*truncated = false;
-	if (!text || !*text)
-		return {};
-	if (font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, text).x <= maxW)
-		return text;
-	if (truncated)
-		*truncated = true;
-	const char *dots = "...";
-	float dotsW = font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, dots).x;
-	float keepW = ImMax(0.0f, maxW - dotsW);
-	const char *end = text;
-	font->CalcTextSizeA(font->FontSize, keepW, 0.0f, text, nullptr, &end);
-	while (end > text && end[-1] == ' ')
-		end--;
-	return std::string(text, end) + dots;
-}
-
 float PillHeight()
 {
 	return FontSmall->FontSize + S(6);
@@ -91,7 +65,7 @@ void Pill(const char *text, bool strong = false)
 		? ImVec4(c.accent.x, c.accent.y, c.accent.z, c.dark ? 0.34f : 0.26f)
 		: c.cardBorder;
 	ImVec4 fg = strong ? c.accent : c.textSecondary;
-	float r = h * 0.5f;
+	float r = S(6);
 	dl->AddRectFilled(p, b, ImGui::GetColorU32(fill), r);
 	dl->AddRect(p, b, ImGui::GetColorU32(border), r);
 	dl->AddText(FontSmall, FontSmall->FontSize, ImVec2(IM_ROUND(p.x + pad.x), IM_ROUND(p.y + pad.y)), ImGui::GetColorU32(fg), text);
@@ -123,7 +97,7 @@ int CountPillRows(const info::Display &d, float innerW)
 
 float DisplayCardHeight(int pillRows)
 {
-	const float padY = S(12);
+	const float padY = S(16);
 	const float headerH = ImMax(FontStrong->FontSize, FontSmall->FontSize + S(4));
 	const float pillH = PillHeight();
 	const float pillsH = pillRows * pillH + (pillRows > 1 ? (pillRows - 1) * S(6) : 0.0f);
@@ -157,7 +131,7 @@ void DisplayCard(const info::Display &d, int index, float height)
 		ImGui::PushFont(FontStrong);
 		ImGui::TextUnformatted(shownName.c_str());
 		if (nameCut && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-			ImGui::SetTooltip("%s", rawName);
+			Tooltip("%s", rawName);
 		if (d.primary)
 			Badge("Primary");
 		ImGui::PopFont();
@@ -219,7 +193,7 @@ void DisplayCard(const info::Display &d, int index, float height)
 			ImGui::SetCursorPos(ImVec2(px, py));
 			Pill(pills[i].text, pills[i].strong);
 			if (pills[i].tip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-				ImGui::SetTooltip("%s", pills[i].tip);
+				Tooltip("%s", pills[i].tip);
 			px += pw + pillGapX;
 		}
 
@@ -237,13 +211,13 @@ void DisplayCard(const info::Display &d, int index, float height)
 		ImGui::SetCursorPos(ImVec2(padX, IM_ROUND(buttonY + (frameH - FontBody->FontSize) * 0.5f)));
 		ImGui::TextColored(c.textSecondary, "%s", shownGpu.c_str());
 		if (gpuCut && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-			ImGui::SetTooltip("%s", d.gpu.c_str());
+			Tooltip("%s", d.gpu.c_str());
 
 		ImGui::SetCursorPos(ImVec2(rightX - editW, buttonY));
 		if (Button("Edit", true, ICON_EDIT, editW))
 			OpenMonitor(d.id);
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-			ImGui::SetTooltip("Open this display in Monitors");
+			Tooltip("Open this display in Monitors");
 	}
 	EndCard();
 	ImGui::PopID();
@@ -251,18 +225,18 @@ void DisplayCard(const info::Display &d, int index, float height)
 
 float TileHeight(const char *what1, const char *what2, float innerW)
 {
-	const float padY = S(12);
+	const float padY = S(16);
 	float wrapW = ImMax(S(80), innerW - S(2));
 	float h1 = FontBody->CalcTextSizeA(FontBody->FontSize, FLT_MAX, wrapW, what1).y;
 	float h2 = FontBody->CalcTextSizeA(FontBody->FontSize, FLT_MAX, wrapW, what2).y;
 	float descH = ImMax(h1, h2);
 	const float frameH = ImGui::GetFrameHeight();
-	return ImCeil(padY + FontSubtitle->FontSize + S(8) + descH + S(12) + S(10) + frameH + padY);
+	return ImCeil(padY + FontStrong->FontSize + S(8) + descH + S(12) + S(10) + frameH + padY);
 }
 
 // One tool tile: icon, name, original-tool tag, description, divider, status and Open.
 bool Tile(const char *id, const char *icon, const char *name, const char *tag, const char *what, const std::string &status, bool warn, float height,
-          const char *action = "Open", const char *actionIcon = ICON_CHEVRON_R, const char *tip = nullptr)
+          const char *action = "Open", const char *actionIcon = ICON_CHEVRON_R, const char *tip = nullptr, bool main = false, bool danger = false)
 {
 	const Palette &c = Colors();
 	bool open = false;
@@ -275,7 +249,7 @@ bool Tile(const char *id, const char *icon, const char *name, const char *tag, c
 		const float rightX = ImGui::GetContentRegionMax().x;
 
 		ImGui::SetCursorPos(ImVec2(padX, padY));
-		ImGui::PushFont(FontSubtitle);
+		ImGui::PushFont(FontStrong);
 		ImGui::TextColored(c.accent, "%s", icon);
 		ImGui::SameLine(0, S(10));
 		ImGui::TextUnformatted(name);
@@ -283,7 +257,7 @@ bool Tile(const char *id, const char *icon, const char *name, const char *tag, c
 			Badge(tag);
 		ImGui::PopFont();
 
-		ImGui::SetCursorPos(ImVec2(padX, padY + FontSubtitle->FontSize + S(8)));
+		ImGui::SetCursorPos(ImVec2(padX, padY + FontStrong->FontSize + S(8)));
 		ImGui::PushTextWrapPos(rightX);
 		ImGui::TextColored(c.textSecondary, "%s", what);
 		ImGui::PopTextWrapPos();
@@ -302,12 +276,12 @@ bool Tile(const char *id, const char *icon, const char *name, const char *tag, c
 		ImGui::SetCursorPos(ImVec2(padX, IM_ROUND(buttonY + (frameH - FontBody->FontSize) * 0.5f)));
 		ImGui::TextColored(warn ? c.warning : c.textSecondary, "%s", shownStatus.c_str());
 		if (statusCut && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-			ImGui::SetTooltip("%s", status.c_str());
+			Tooltip("%s", status.c_str());
 
 		ImGui::SetCursorPos(ImVec2(rightX - openW, buttonY));
-		open = AccentButton(action, true, actionIcon, openW);
+		open = (main ? AccentButton : danger ? DangerButton : Button)(action, true, actionIcon, openW);
 		if (tip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-			ImGui::SetTooltip("%s", tip);
+			Tooltip("%s", tip);
 	}
 	EndCard();
 	return open;
@@ -315,36 +289,13 @@ bool Tile(const char *id, const char *icon, const char *name, const char *tag, c
 
 } // namespace
 
-void DrawLiveStrip(const std::string &edidId)
+std::string LiveLine(const info::Display &d)
 {
 	// shortcut: two identical monitors share an EDID ID, so both show the first one's live info.
-	const info::Display *d = info::Find(edidId);
-	if (!d)
-		return;
-	const Palette &c = Colors();
-	std::string line = Mode(*d) + " \xc2\xb7 " + Color(*d) + " \xc2\xb7 HDR " + Hdr(*d) + " \xc2\xb7 " + d->connection;
-	if (d->vrrMax)
-		line += Format(" \xc2\xb7 VRR %d-%d Hz", d->vrrMin, d->vrrMax);
-
-	ImGui::BeginGroup();
-	ImGui::TextColored(c.accent, "%s", ICON_FLASH);
-	ImGui::SameLine(0, S(6));
-	ImGui::PushFont(FontStrong);
-	ImGui::TextUnformatted("Live");
-	ImGui::PopFont();
-	ImGui::SameLine(0, S(8));
-	float avail = ImMax(S(60), ImGui::GetContentRegionAvail().x);
-	bool cut = false;
-	std::string shown = Ellipsize(FontBody, line.c_str(), avail, &cut);
-	ImGui::TextColored(c.textSecondary, "%s", shown.c_str());
-	ImGui::EndGroup();
-	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-	{
-		if (cut)
-			ImGui::SetTooltip("%s\nWhat Windows is running right now, not what is in the editor. GPU: %s", line.c_str(), d->gpu.c_str());
-		else
-			ImGui::SetTooltip("What Windows is running right now, not what is in the editor. GPU: %s", d->gpu.c_str());
-	}
+	std::string line = "Live: " + Mode(d) + " \xc2\xb7 " + Color(d) + " \xc2\xb7 HDR " + Hdr(d) + " \xc2\xb7 " + d.connection;
+	if (d.vrrMax)
+		line += Format(" \xc2\xb7 VRR %d-%d Hz", d.vrrMin, d.vrrMax);
+	return line;
 }
 
 void DrawHomePage()
@@ -353,26 +304,28 @@ void DrawHomePage()
 	const Palette &c = Colors();
 	const ImGuiStyle &style = ImGui::GetStyle();
 
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, S(4)));
-	ImGui::BeginChild("##home", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoBackground);
+	PageTitle("Home", "Your displays, the two editors and the driver tools");
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+	ImGui::BeginChild("##home", ImVec2(0.0f, ImGui::GetContentRegionAvail().y + S(24)), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground); // to the window's bottom edge
 	ImGui::PopStyleVar();
 
 	const float width = ImGui::GetContentRegionAvail().x;
-	const float gap = S(16);
+	const float gap = S(12);
+	const bool narrow = width < S(760);
 
 	// Section 1: Displays header row, vertically aligned with Refresh and Windows VRR status.
 	const float rowH = ImGui::GetFrameHeight();
 	const float headerY = ImGui::GetCursorPosY();
-	const float titleY = IM_ROUND(headerY + (rowH - FontSubtitle->FontSize) * 0.5f);
+	const float titleY = IM_ROUND(headerY + (rowH - FontStrong->FontSize) * 0.5f);
 	ImGui::SetCursorPos(ImVec2(0.0f, titleY));
-	ImGui::PushFont(FontSubtitle);
+	ImGui::PushFont(FontStrong);
 	ImGui::TextUnformatted("Displays");
 	ImGui::PopFont();
 
-	const float titleW = FontSubtitle->CalcTextSizeA(FontSubtitle->FontSize, FLT_MAX, 0.0f, "Displays").x;
+	const float titleW = FontStrong->CalcTextSizeA(FontStrong->FontSize, FLT_MAX, 0.0f, "Displays").x;
 	const char *subText = "Live from Windows";
 	const float subW = FontBody->CalcTextSizeA(FontBody->FontSize, FLT_MAX, 0.0f, subText).x;
-	ImGui::SetCursorPos(ImVec2(titleW + S(10), IM_ROUND(titleY + BaselineOffset(FontSubtitle, FontBody))));
+	ImGui::SetCursorPos(ImVec2(titleW + S(10), IM_ROUND(titleY + BaselineOffset(FontStrong, FontBody))));
 	ImGui::TextColored(c.textSecondary, "%s", subText);
 
 	const float refreshW = ButtonWidth("Refresh", ICON_RESTART);
@@ -385,14 +338,14 @@ void DrawHomePage()
 		ImGui::SetCursorPos(ImVec2(vrrX, IM_ROUND(headerY + (rowH - PillHeight()) * 0.5f)));
 		Pill(vrrText, vrrOn);
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-			ImGui::SetTooltip("Windows variable refresh rate setting: %s\nSettings > Display > Graphics", vrrOn ? "on" : "off");
+			Tooltip("Windows variable refresh rate setting: %s\nSettings > Display > Graphics", vrrOn ? "on" : "off");
 	}
 
 	ImGui::SetCursorPos(ImVec2(width - refreshW, headerY));
 	if (Button("Refresh", true, ICON_RESTART, refreshW))
 		info::Refresh();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-		ImGui::SetTooltip("Re-read active displays from Windows");
+		Tooltip("Re-read active displays from Windows");
 
 	ImGui::SetCursorPos(ImVec2(0.0f, headerY + rowH + S(12)));
 
@@ -409,7 +362,7 @@ void DrawHomePage()
 	}
 	else
 	{
-		const int perRow = live.size() < 3 ? (int)live.size() : 3;
+		const int perRow = ImClamp((int)live.size(), 1, ImClamp((int)(width / S(280)), 1, 3));
 		const float cardW = (width - gap * (float)(perRow - 1)) / (float)perRow;
 		const float cardInnerW = ImMax(S(80), cardW - S(32));
 		for (size_t rowStart = 0; rowStart < live.size(); rowStart += (size_t)perRow)
@@ -442,7 +395,7 @@ void DrawHomePage()
 
 	// Section 2: Tools, two equal tiles aligned to the same outer edges and column gap.
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (S(24) - style.ItemSpacing.y));
-	ImGui::PushFont(FontSubtitle);
+	ImGui::PushFont(FontStrong);
 	ImGui::TextUnformatted("Tools");
 	ImGui::PopFont();
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (S(12) - style.ItemSpacing.y));
@@ -465,7 +418,7 @@ void DrawHomePage()
 	{
 		ImGui::TableNextRow();
 		ImGui::TableSetColumnIndex(0);
-		if (Tile("##tile_monitors", ICON_MONITOR, "Monitors", "CRU", monitorsWhat, monitorStatus, dirtyDisplays > 0, tileH))
+		if (Tile("##tile_monitors", ICON_MONITOR, "Monitors", "CRU", monitorsWhat, monitorStatus, dirtyDisplays > 0, tileH, "Open", ICON_CHEVRON_R, nullptr, true))
 			app.ws = WsMonitors;
 		ImGui::TableSetColumnIndex(1);
 		if (Tile("##tile_scaled", ICON_CALC, "Scaled resolutions", "SRE", scaledWhat, scaledStatus, dirtyGpus > 0, tileH))
@@ -476,7 +429,7 @@ void DrawHomePage()
 
 	// Section 3: the driver tools and Settings, so Home reaches them without the footer.
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (S(24) - style.ItemSpacing.y));
-	ImGui::PushFont(FontSubtitle);
+	ImGui::PushFont(FontStrong);
 	ImGui::TextUnformatted("Quick actions");
 	ImGui::PopFont();
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (S(12) - style.ItemSpacing.y));
@@ -484,13 +437,12 @@ void DrawHomePage()
 	const char *restartWhat = "Restarts the graphics driver so saved changes apply. Screens go black for a few seconds.";
 	const char *resetWhat = "Removes every monitor override. Use it when a display stays black or looks wrong.";
 	const char *settingsWhat = "Theme, Mica backdrop, animated background, auto-revert time and update check.";
-	const float quickInnerW = ImMax(S(100), (width - gap * 2) / 3.0f - S(32));
+	const float quickInnerW = ImMax(S(100), (narrow ? width : (width - gap * 2) / 3.0f) - S(32));
 	const float quickH = ImMax(TileHeight(restartWhat, resetWhat, quickInnerW), TileHeight(settingsWhat, settingsWhat, quickInnerW));
-	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(gap * 0.5f, 0.0f));
-	if (ImGui::BeginTable("##quick_row", 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoPadOuterX))
+	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(gap * 0.5f, narrow ? gap * 0.5f : 0.0f));
+	if (ImGui::BeginTable("##quick_row", narrow ? 1 : 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoPadOuterX))
 	{
-		ImGui::TableNextRow();
-		ImGui::TableSetColumnIndex(0);
+		ImGui::TableNextColumn();
 		if (Tile("##tile_restart", ICON_RESTART, "Restart driver", "restart64", restartWhat, dirtyDisplays || dirtyGpus ? "Save changes first" : "Nothing unsaved", dirtyDisplays || dirtyGpus,
 		         quickH, "Restart", ICON_RESTART, "restart64.exe"))
 		{
@@ -498,13 +450,13 @@ void DrawHomePage()
 				Toast("Unsaved changes are not applied by a restart. Save first.", true);
 			RunTool(L"--restart");
 		}
-		ImGui::TableSetColumnIndex(1);
+		ImGui::TableNextColumn();
 		if (Tile("##tile_reset", ICON_REPAIR, "Reset all", "reset-all", resetWhat, "Scaled resolutions stay", false, quickH, "Reset", ICON_REPAIR,
-		         "reset-all.exe\nRemoves the monitor overrides of every display. Scaled resolutions are not touched."))
+		         "reset-all.exe\nRemoves the monitor overrides of every display. Scaled resolutions are not touched.", false, true))
 			RunTool(L"--reset-all");
-		ImGui::TableSetColumnIndex(2);
+		ImGui::TableNextColumn();
 		if (Tile("##tile_settings", ICON_SETTINGS, "Settings", nullptr, settingsWhat, Format("Auto-revert after %d s", app.settings.autoRevertSeconds), false, quickH))
-			OpenSettings();
+			app.ws = WsSettings;
 		ImGui::EndTable();
 	}
 	ImGui::PopStyleVar();
@@ -517,6 +469,7 @@ void DrawHomePage()
 	ImGui::PushTextWrapPos(width);
 	ImGui::TextColored(c.textSecondary, ICON_INFO "  Changes apply after Apply and a driver restart. OK does both, then reverts after %d seconds unless you press Keep. Black screen? Wait, or run Reset all from safe mode.", app.settings.autoRevertSeconds);
 	ImGui::PopTextWrapPos();
+	ImGui::Dummy(ImVec2(0, S(8)));
 
 	ImGui::EndChild();
 }

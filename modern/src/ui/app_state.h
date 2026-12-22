@@ -6,6 +6,7 @@
 #include <vector>
 #include "DisplayListClass.h"
 #include "DisplayClass.h"
+#include "core/display_info.h"
 #include "core/storage.h"
 
 using Snapshot = DisplayClass::Snapshot;
@@ -38,7 +39,7 @@ struct AppState
 {
 	std::unique_ptr<DisplayListClass> list;
 	int current = 0;
-	Workspace ws = WsHome, settingsReturn = WsHome;
+	Workspace ws = WsHome;
 	bool showDisconnected = false; // Monitors device bar lists inactive displays too
 	Page page = PageResolutions;
 	std::vector<Snapshot> saved;     // registry state of each display (at load / after save)
@@ -73,18 +74,17 @@ void SaveAndRestart();
 // It returns false when that failed.
 void AskRestart(std::function<bool()> revert, bool restartNow);
 
-// Shared top bar parts (main_view.cpp).
+// Shared parts (main_view.cpp).
 // A selectable card in a workspace's device bar (a monitor or a GPU).
 bool DeviceChip(const char *icon, const char *label, const char *secondary, bool selected, bool dim, const char *tooltip = nullptr);
 void OpenMonitor(const std::string &edidId); // Monitors workspace with that display selected
-void OpenSettings();
 // Restart driver and Reset all, the unsaved status, then Cancel / Apply / OK. Returns 0, or 1 cancel, 2 apply, 3 OK.
 // tool names the original program for the tooltips ("CRU" or "SRE").
 int SaveFooter(int dirtyCount, const char *noun, const char *tool);
 
 // Home screen and live display info (home.cpp).
 void DrawHomePage();
-void DrawLiveStrip(const std::string &edidId); // one line of live info for a monitor page
+std::string LiveLine(const info::Display &d); // one line of live info for a monitor page
 
 // Scaled resolutions workspace (scaled.cpp), a port of SRE's main window.
 void ScaledInit();
@@ -93,7 +93,6 @@ bool ScaledDirty();
 int ScaledGpuCount();
 int ScaledDirtyCount();
 bool ScaledSave();         // writes all GPUs; false and a toast on failure
-void DrawScaledDeviceBar();
 void DrawScaledWorkspace();
 
 // Runs ResolutionHub.exe with the given arguments (e.g. --restart) and waits for it with an overlay.

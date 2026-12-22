@@ -1,4 +1,4 @@
-﻿// Port of TDetailedResolutionForm. Same model calls, same enable/valid/gray rules;
+// Port of TDetailedResolutionForm. Same model calls, same enable/valid/gray rules;
 // adds the timing diagram and link bandwidth check below.
 #include <cmath>
 #include <cstdio>
@@ -100,13 +100,13 @@ public:
 			if (Button(label.c_str(), true, ICON_FLASH))
 				SetMaxRate(d);
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-				ImGui::SetTooltip("Sets the refresh rate to the highest one this monitor lists at its native resolution");
+				Tooltip("Sets the refresh rate to the highest one this monitor lists at its native resolution");
 			ImGui::SameLine();
 		}
-		if (showAspect ? AccentButton("Aspect ratio", true, ICON_CALC) : Button("Aspect ratio", true, ICON_CALC))
+		if (ChoiceButton("Aspect ratio", showAspect, ICON_CALC))
 			showAspect = !showAspect;
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-			ImGui::SetTooltip("Pick a resolution by aspect ratio and preview how it fits your screen");
+			Tooltip("Pick a resolution by aspect ratio and preview how it fits your screen");
 		if (showAspect)
 		{
 			ImGui::Spacing();
@@ -209,7 +209,7 @@ public:
 			}
 		}
 		EndCard();
-		ImGui::Spacing();
+		CardGap();
 
 		// Frequency
 		if (BeginCard("freq", "Frequency"))
@@ -269,7 +269,7 @@ public:
 			}
 		}
 		EndCard();
-		ImGui::Spacing();
+		CardGap();
 
 		if (BeginCard("insights", nullptr))
 		{

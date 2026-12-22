@@ -1,5 +1,4 @@
 #include "fields.h"
-#include "background.h"
 #include <cstdarg>
 #include <cmath>
 #include <cstring>
@@ -179,10 +178,59 @@ void UnitLabel(const char *text, bool enabled)
 
 void CheckLabel(const char *text, bool enabled)
 {
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(3), S(3)));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(2), S(2)));
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextColored(enabled ? Colors().text : Colors().textDisabled, "%s", text);
 	ImGui::PopStyleVar();
+}
+
+void FocusLine(bool valid)
+{
+	if (!ImGui::IsItemActive())
+		return;
+	const Palette &c = Colors();
+	ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	// The bottom slice of a full rounded box, so the line follows the corners.
+	dl->PushClipRect(ImVec2(mn.x, mx.y - S(2)), mx, true);
+	dl->AddRectFilled(mn, mx, ImGui::GetColorU32(valid ? c.accent : c.danger), ImGui::GetStyle().FrameRounding);
+	dl->PopClipRect();
+}
+
+void Tooltip(const char *fmt, ...)
+{
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(10), S(7)));
+	if (ImGui::BeginTooltip())
+	{
+		ImGui::PushTextWrapPos(S(380));
+		va_list args;
+		va_start(args, fmt);
+		ImGui::TextV(fmt, args);
+		va_end(args);
+		ImGui::PopTextWrapPos();
+		ImGui::EndTooltip();
+	}
+	ImGui::PopStyleVar();
+}
+
+std::string Ellipsize(ImFont *font, const char *text, float maxW, bool *truncated)
+{
+	if (truncated)
+		*truncated = false;
+	if (!text || !*text)
+		return {};
+	if (font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, text).x <= maxW)
+		return text;
+	if (truncated)
+		*truncated = true;
+	const char *dots = "...";
+	float dotsW = font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, dots).x;
+	float keepW = ImMax(0.0f, maxW - dotsW);
+	const char *end = text;
+	font->CalcTextSizeA(font->FontSize, keepW, 0.0f, text, nullptr, &end);
+	while (end > text && end[-1] == ' ')
+		end--;
+	return std::string(text, end) + dots;
 }
 
 // Buffers live per widget ID so the user's partial text survives while they type.
@@ -206,11 +254,7 @@ static bool BoundText(const char *id, const char *shown, int maxLength, const Fi
 		ImGui::PushStyleColor(ImGuiCol_Border, c.danger);
 	ImGui::BeginDisabled(!state.enabled);
 	bool changed = ImGui::InputText(id, text, (size_t)(maxLength + 1 < TEXTSIZE ? maxLength + 1 : TEXTSIZE), flags);
-	if (ImGui::IsItemActive())
-	{
-		ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
-		ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(mn.x + S(2), mx.y - S(2)), ImVec2(mx.x - S(2), mx.y), ImGui::GetColorU32(state.valid ? c.accent : c.danger), S(1));
-	}
+	FocusLine(state.valid);
 	ImGui::EndDisabled();
 	if (!state.valid && state.enabled)
 		ImGui::PopStyleColor();
@@ -262,11 +306,22 @@ bool ModelCombo(const char *id, int current, const TextGetter &getText, int *out
 	if (current >= 0)
 		getText(current, preview, TEXTSIZE);
 	ImGui::SetNextItemWidth(width != 0 ? width : S(224));
+	const float boxW = ImGui::CalcItemWidth();
+	const ImVec2 boxMin = ImGui::GetCursorScreenPos();
+	// Text stops short of the chevron, which replaces ImGui's arrow button.
+	const float chevronW = ImGui::CalcTextSize(ICON_DOWN).x;
+	std::string shown = Ellipsize(ImGui::GetFont(), preview, boxW - chevronW - ImGui::GetStyle().FramePadding.x * 2.5f);
 	ImGui::PushStyleColor(ImGuiCol_Text, TextColor(state));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(4), S(4)));
 	ImGui::BeginDisabled(!state.enabled);
 	bool changed = false;
-	if (ImGui::BeginCombo(id, preview, ImGuiComboFlags_HeightLarge))
+	bool open = ImGui::BeginCombo(id, shown.c_str(), ImGuiComboFlags_HeightLarge | ImGuiComboFlags_NoArrowButton);
+	{
+		// While open, the popup is the current window.
+		ImDrawList *dl = open ? ImGui::GetCurrentWindow()->ParentWindow->DrawList : ImGui::GetWindowDrawList();
+		dl->AddText(ImVec2(IM_ROUND(boxMin.x + boxW - chevronW - S(10)), IM_ROUND(boxMin.y + (ImGui::GetFrameHeight() - ImGui::GetTextLineHeight()) * 0.5f)), ImGui::GetColorU32(c.textSecondary), ICON_DOWN);
+	}
+	if (open)
 	{
 		float rowH = ImGui::GetTextLineHeight() + S(12);
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, S(2)));
@@ -327,7 +382,7 @@ bool Combo(const char *id, int current, const std::vector<const char *> &items, 
 		out, state, width);
 }
 
-// Vertically centers a compact FramePadding(3) toggle inside a full FrameHeight row.
+// Vertically centers a compact FramePadding(2) toggle inside a full FrameHeight row.
 template <class Fn>
 static bool WithFrameAlign(Fn &&draw)
 {
@@ -336,7 +391,7 @@ static bool WithFrameAlign(Fn &&draw)
 		return false;
 	const ImGuiStyle &style = ImGui::GetStyle();
 	float fullH = ImGui::GetFrameHeight();
-	float dy = ImMax(0.0f, style.FramePadding.y - S(3));
+	float dy = ImMax(0.0f, style.FramePadding.y - S(2));
 	float lineY = w->DC.IsSameLine ? w->DC.CursorPosPrevLine.y : w->DC.CursorPos.y;
 	w->DC.CursorPos.y = lineY + dy;
 	bool result = draw();
@@ -354,7 +409,8 @@ bool Check(const char *label, bool value, bool *out, bool enabled)
 	const Palette &c = Colors();
 	ImGui::BeginDisabled(!enabled);
 	bool v = value;
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(3), S(3)));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(2), S(2)));
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, S(4));
 	ImGui::PushStyleColor(ImGuiCol_FrameBg, v ? c.accent : c.control);
 	ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, v ? c.accentHover : c.controlHover);
 	ImGui::PushStyleColor(ImGuiCol_FrameBgActive, v ? c.accentActive : c.controlActive);
@@ -362,7 +418,7 @@ bool Check(const char *label, bool value, bool *out, bool enabled)
 	ImGui::PushStyleColor(ImGuiCol_CheckMark, c.onAccent);
 	bool changed = ImGui::Checkbox(label, &v);
 	ImGui::PopStyleColor(5);
-	ImGui::PopStyleVar();
+	ImGui::PopStyleVar(2);
 	ImGui::EndDisabled();
 	if (changed)
 		*out = v;
@@ -377,7 +433,7 @@ bool Radio(const char *label, bool active, bool enabled)
 
 	const Palette &c = Colors();
 	ImGui::BeginDisabled(!enabled);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(3), S(3)));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(2), S(2)));
 	const ImGuiStyle &style = ImGui::GetStyle();
 	const ImGuiID id = window->GetID(label);
 	const ImVec2 labelSize = ImGui::CalcTextSize(label, nullptr, true);
@@ -430,6 +486,28 @@ bool FrameRadio(const char *label, bool active, bool enabled)
 	return WithFrameAlign([&] { return Radio(label, active, enabled); });
 }
 
+bool Toggle(const char *id, bool value, bool *out, bool enabled)
+{
+	const Palette &c = Colors();
+	ImGui::BeginDisabled(!enabled);
+	const float w = S(40), h = S(20);
+	ImVec2 p = ImGui::GetCursorScreenPos();
+	p.y = IM_ROUND(p.y + (ImGui::GetFrameHeight() - h) * 0.5f);
+	bool pressed = ImGui::InvisibleButton(id, ImVec2(w, ImGui::GetFrameHeight()), ImGuiButtonFlags_EnableNav);
+	bool hovered = ImGui::IsItemHovered();
+	float on = Smooth(ImGui::GetItemID(), value ? 1.0f : 0.0f), hot = Smooth(ImGui::GetItemID() + 1, hovered ? 1.0f : 0.0f);
+	ImVec2 b(p.x + w, p.y + h);
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	dl->AddRectFilled(p, b, ImGui::GetColorU32(Lerp(Lerp(c.control, c.controlHover, hot), Lerp(c.accent, c.accentHover, hot), on)), h * 0.5f);
+	if (!value)
+		dl->AddRect(p, b, ImGui::GetColorU32(c.controlBorderStrong), h * 0.5f);
+	dl->AddCircleFilled(ImVec2(p.x + S(10) + S(20) * on, p.y + h * 0.5f), S(6 + hot), ImGui::GetColorU32(Lerp(c.textSecondary, c.onAccent, on)), 24);
+	ImGui::EndDisabled();
+	if (pressed)
+		*out = !value;
+	return pressed;
+}
+
 void Badge(const char *text)
 {
 	const Palette &c = Colors();
@@ -447,7 +525,7 @@ void Badge(const char *text)
 	float y = IM_ROUND(p.y + baseOffset + (refH - pillH) * 0.5f);
 	ImDrawList *dl = ImGui::GetWindowDrawList();
 	ImVec2 a(p.x, y), b(p.x + pillW, y + pillH);
-	float r = pillH * 0.5f;
+	float r = S(6);
 	dl->AddRectFilled(a, b, ImGui::GetColorU32(ImVec4(c.accent.x, c.accent.y, c.accent.z, c.dark ? 0.16f : 0.12f)), r);
 	dl->AddRect(a, b, ImGui::GetColorU32(ImVec4(c.accent.x, c.accent.y, c.accent.z, c.dark ? 0.36f : 0.28f)), r);
 	dl->AddText(ImVec2(IM_ROUND(a.x + pad.x), IM_ROUND(a.y + pad.y)), ImGui::GetColorU32(c.accent), text);
@@ -469,7 +547,7 @@ ListResult ListBox(const char *id, const std::vector<ListItem> &items, int *sele
 
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, c.inputBg);
 	ImGui::PushStyleColor(ImGuiCol_Border, c.controlBorder);
-	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, S(8));
+	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, S(6));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(4), S(4)));
 	ImGui::BeginDisabled(!enabled);
 	if (ImGui::BeginChild(id, size, ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding))
@@ -560,12 +638,15 @@ float Smooth(ImGuiID id, float target, float speed)
 bool Animating() { return ImGui::GetTime() < movingUntil; }
 void KeepAnimating(double seconds) { movingUntil = ImMax(movingUntil, ImGui::GetTime() + seconds); }
 
-static bool ButtonImpl(const char *label, bool enabled, const char *icon, float width, bool accent)
+enum ButtonKind { ButtonNormal, ButtonAccent, ButtonSelected, ButtonDanger };
+
+static bool ButtonImpl(const char *label, bool enabled, const char *icon, float width, ButtonKind kind)
 {
 	ImGuiWindow *window = ImGui::GetCurrentWindow();
 	if (window->SkipItems)
 		return false;
 
+	const bool accent = kind == ButtonAccent;
 	const Palette &c = Colors();
 	const ImGuiStyle &style = ImGui::GetStyle();
 	const char *textEnd = ImGui::FindRenderedTextEnd(label);
@@ -594,10 +675,12 @@ static bool ButtonImpl(const char *label, bool enabled, const char *icon, float 
 		ImDrawList *dl = window->DrawList;
 		ImGui::RenderNavCursor(bb, id);
 		dl->AddRectFilled(bb.Min, bb.Max, ImGui::GetColorU32(bg), style.FrameRounding);
+		if (kind == ButtonSelected)
+			dl->AddRectFilled(bb.Min, bb.Max, ImGui::GetColorU32(c.listSelected), style.FrameRounding);
 		if (!accent)
-			dl->AddRect(bb.Min, bb.Max, ImGui::GetColorU32(c.controlBorder), style.FrameRounding, 0, 1.0f);
+			dl->AddRect(bb.Min, bb.Max, ImGui::GetColorU32(kind == ButtonSelected ? c.accent : c.controlBorder), style.FrameRounding, 0, 1.0f);
 
-		ImU32 fg = ImGui::GetColorU32(accent ? c.onAccent : c.text);
+		ImU32 fg = ImGui::GetColorU32(accent ? c.onAccent : kind == ButtonDanger ? c.danger : c.text);
 		float startX = IM_ROUND(bb.Min.x + ImMax(S(4), (w - contentW) * 0.5f));
 		dl->PushClipRect(bb.Min, bb.Max, true);
 		if (icon)
@@ -613,10 +696,12 @@ static bool ButtonImpl(const char *label, bool enabled, const char *icon, float 
 	return pressed;
 }
 
-bool Button(const char *label, bool enabled, const char *icon, float width) { return ButtonImpl(label, enabled, icon, width, false); }
-bool AccentButton(const char *label, bool enabled, const char *icon, float width) { return ButtonImpl(label, enabled, icon, width, true); }
+bool Button(const char *label, bool enabled, const char *icon, float width) { return ButtonImpl(label, enabled, icon, width, ButtonNormal); }
+bool AccentButton(const char *label, bool enabled, const char *icon, float width) { return ButtonImpl(label, enabled, icon, width, ButtonAccent); }
+bool DangerButton(const char *label, bool enabled, const char *icon, float width) { return ButtonImpl(label, enabled, icon, width, ButtonDanger); }
+bool ChoiceButton(const char *label, bool selected, const char *icon) { return ButtonImpl(label, true, icon, 0, selected ? ButtonSelected : ButtonNormal); }
 
-bool IconButton(const char *id, const char *icon, const char *tooltip, bool enabled)
+bool IconButton(const char *id, const char *icon, const char *tooltip, bool enabled, bool danger)
 {
 	ImGuiWindow *window = ImGui::GetCurrentWindow();
 	if (window->SkipItems)
@@ -645,11 +730,11 @@ bool IconButton(const char *id, const char *icon, const char *tooltip, bool enab
 		ImGui::RenderNavCursor(bb, gid);
 		dl->AddRectFilled(bb.Min, bb.Max, ImGui::GetColorU32(bg), style.FrameRounding);
 		dl->AddRect(bb.Min, bb.Max, ImGui::GetColorU32(c.controlBorder), style.FrameRounding, 0, 1.0f);
-		dl->AddText(ImVec2(IM_ROUND(bb.Min.x + (side - iconSize.x) * 0.5f), IM_ROUND(bb.Min.y + (side - iconSize.y) * 0.5f)), ImGui::GetColorU32(c.text), icon);
+		dl->AddText(ImVec2(IM_ROUND(bb.Min.x + (side - iconSize.x) * 0.5f), IM_ROUND(bb.Min.y + (side - iconSize.y) * 0.5f)), ImGui::GetColorU32(danger ? c.danger : c.text), icon);
 	}
 	ImGui::EndDisabled();
 	if (tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
-		ImGui::SetTooltip("%s", tooltip);
+		Tooltip("%s", tooltip);
 	ImGui::PopID();
 	return pressed;
 }
@@ -675,7 +760,9 @@ int ListToolbar(const char *id, const ListActions &e)
 	{
 		if (i)
 			ImGui::SameLine();
-		if (compact ? IconButton(items[i].label, items[i].icon, items[i].label, items[i].enabled) : Button(items[i].label, items[i].enabled))
+		const bool danger = i == 2 || i == 3;
+		if (compact ? IconButton(items[i].label, items[i].icon, items[i].label, items[i].enabled, danger)
+		            : (danger ? DangerButton : Button)(items[i].label, items[i].enabled, nullptr, 0))
 			result = i + 1;
 	}
 	float minRightX = ImGui::GetCurrentWindow()->DC.CursorPosPrevLine.x - ImGui::GetWindowPos().x + style.ItemSpacing.x;
@@ -691,20 +778,12 @@ int ListToolbar(const char *id, const ListActions &e)
 bool BeginCard(const char *id, const char *caption, float height)
 {
 	const Palette &c = Colors();
-	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
-	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
-	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, S(14));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(16), S(12)));
+	ImGui::PushStyleColor(ImGuiCol_ChildBg, c.card);
+	ImGui::PushStyleColor(ImGuiCol_Border, c.cardBorder);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(16), S(16)));
 	bool open = ImGui::BeginChild(id, ImVec2(0, height), ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding | (height == 0 ? ImGuiChildFlags_AutoResizeY : 0));
-	// Frosted glass: blurred background + card tint, then the border on top.
-	ImVec2 a = ImGui::GetWindowPos(), b(a.x + ImGui::GetWindowWidth(), a.y + ImGui::GetWindowHeight());
-	ImDrawList *dl = ImGui::GetWindowDrawList();
-	// Clip to the part of the card its parent shows, so a scrolled or overflowing card never paints outside it.
-	ImRect visible = ImGui::GetCurrentWindow()->OuterRectClipped;
-	dl->PushClipRect(visible.Min, visible.Max, false);
-	Glass(dl, a, b, c.card, S(8));
-	dl->AddRect(a, b, ImGui::GetColorU32(c.cardBorder), S(14));
-	dl->PopClipRect();
+	ImGui::PopStyleVar();
+	ImGui::PopStyleColor(2);
 	if (open && caption && *caption)
 	{
 		ImGui::PushFont(FontStrong);
@@ -718,23 +797,21 @@ bool BeginCard(const char *id, const char *caption, float height)
 void EndCard()
 {
 	ImGui::EndChild();
-	ImGui::PopStyleVar(2);
-	ImGui::PopStyleColor(2);
 }
 
-void CenterBegin(const char *key)
+void PageTitle(const char *title, const char *subtitle)
 {
-	float w = ImGui::GetStateStorage()->GetFloat(ImGui::GetID(key), 0.0f);
-	float avail = ImGui::GetContentRegionAvail().x;
-	if (w > 0 && w < avail)
-		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + IM_ROUND((avail - w) * 0.5f));
-	ImGui::BeginGroup();
+	ImGui::PushFont(FontTitle);
+	ImGui::TextUnformatted(title);
+	ImGui::PopFont();
+	ImGui::SetCursorPosY(ImGui::GetCursorPosY() - S(6));
+	ImGui::TextColored(Colors().textSecondary, "%s", Ellipsize(FontBody, subtitle, ImGui::GetContentRegionAvail().x).c_str());
+	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(16) - ImGui::GetStyle().ItemSpacing.y);
 }
 
-void CenterEnd(const char *key)
+void CardGap()
 {
-	ImGui::EndGroup();
-	ImGui::GetStateStorage()->SetFloat(ImGui::GetID(key), ImGui::GetItemRectSize().x);
+	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(12) - ImGui::GetStyle().ItemSpacing.y);
 }
 
 } // namespace ui

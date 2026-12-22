@@ -19,6 +19,7 @@
 #include "core/update.h"
 #include "tools/tools.h"
 #include "ui/app.h"
+#include "ui/theme.h"
 #include "ui/timing_view.h"
 
 static std::string Utf8(const wchar_t *w)
@@ -57,6 +58,12 @@ static int SelfTest()
 	ok &= !ui::LinkFits(ui::Links[1], 1188.0, 8) && ui::LinkFits(ui::Links[2], 1188.0, 8);
 	ok &= regbackup::SelfTest();
 	ok &= update::IsNewer("v2.10.0", "2.9.1") && !update::IsNewer("2.0.1", "2.1.0") && !update::IsNewer("v2.1.0", "2.1.0");
+	// System theme: light apps, a black taskbar (AccentPalette entries 4 and 5), anything else dark.
+	unsigned char black[32] = {}, colored[32] = {};
+	colored[22] = 1;
+	ok &= ui::ResolveSystemTheme(1, 0, 1, black, 32) == ui::ThemeLight && ui::ResolveSystemTheme(0, 0, 1, black, 32) == ui::ThemeOled;
+	ok &= ui::ResolveSystemTheme(0, 1, 1, black, 32) == ui::ThemeDark && ui::ResolveSystemTheme(0, 0, 0, black, 32) == ui::ThemeDark;
+	ok &= ui::ResolveSystemTheme(0, 0, 1, colored, 32) == ui::ThemeDark && ui::ResolveSystemTheme(0, 0, 1, black, 16) == ui::ThemeDark;
 	ok &= store::SafeFileName("nul") == "_nul" && store::SafeFileName("a/b.") == "ab";
 	return ok ? 0 : 1;
 }

@@ -26,17 +26,17 @@ public:
 	void Draw() override
 	{
 		DrawPhysicalAddress();
-		ImGui::Spacing();
+		CardGap();
 		DrawColorFormats();
-		ImGui::Spacing();
+		CardGap();
 		DrawFeatures();
-		ImGui::Spacing();
+		CardGap();
 		DrawTMDSClock();
-		ImGui::Spacing();
+		CardGap();
 		DrawContentTypes();
-		ImGui::Spacing();
+		CardGap();
 		DrawLatency();
-		ImGui::Spacing();
+		CardGap();
 		DrawResolutions();
 	}
 

@@ -80,7 +80,7 @@ bool AspectHelper(const char *id, int nativeW, int nativeH, const char *action,
 				ImGui::NewLine();
 		}
 		ImGui::PushID(i);
-		bool clicked = (st.preset == i) ? AccentButton(presets[i].label, true) : Button(presets[i].label, true);
+		bool clicked = ChoiceButton(presets[i].label, st.preset == i);
 		if (clicked)
 		{
 			st.preset = i;
@@ -96,11 +96,13 @@ bool AspectHelper(const char *id, int nativeW, int nativeH, const char *action,
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(S(64));
 		bool cwChanged = ImGui::InputInt("##cw", &st.customW, 0, 0);
+		FocusLine();
 		ImGui::SameLine();
 		ImGui::TextUnformatted(":");
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(S(64));
 		bool chChanged = ImGui::InputInt("##ch", &st.customH, 0, 0);
+		FocusLine();
 		st.customW = ImClamp(st.customW, 1, 999);
 		st.customH = ImClamp(st.customH, 1, 999);
 		if (cwChanged || chChanged)
@@ -112,7 +114,9 @@ bool AspectHelper(const char *id, int nativeW, int nativeH, const char *action,
 	ImGui::TextColored(c.textSecondary, "Width");
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(S(84));
-	if (ImGui::InputInt("##aspect_w", &st.width, 0, 0))
+	bool wChanged = ImGui::InputInt("##aspect_w", &st.width, 0, 0);
+	FocusLine();
+	if (wChanged)
 	{
 		st.width = clampDim(st.width);
 		st.height = evenDim(st.width / ratio);
@@ -123,7 +127,9 @@ bool AspectHelper(const char *id, int nativeW, int nativeH, const char *action,
 	ImGui::TextColored(c.textSecondary, "Height");
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(S(84));
-	if (ImGui::InputInt("##aspect_h", &st.height, 0, 0))
+	bool hChanged = ImGui::InputInt("##aspect_h", &st.height, 0, 0);
+	FocusLine();
+	if (hChanged)
 	{
 		st.height = clampDim(st.height);
 		st.width = evenDim(st.height * ratio);
@@ -131,10 +137,13 @@ bool AspectHelper(const char *id, int nativeW, int nativeH, const char *action,
 	st.width = clampDim(st.width);
 	st.height = clampDim(st.height);
 
-	ImGui::SameLine();
 	const char *actLabel = (action && *action) ? action : "Add";
 	const char *actIcon = std::strcmp(actLabel, "Add") == 0 ? ICON_ADD : ICON_CHECK;
-	bool acted = AccentButton(Format("%s %d x %d", actLabel, st.width, st.height).c_str(), canAct(st.width, st.height), actIcon);
+	std::string actText = Format("%s %d x %d", actLabel, st.width, st.height);
+	ImGui::SameLine();
+	if (ImGui::GetCursorPosX() + ButtonWidth(actText.c_str(), actIcon) > right)
+		ImGui::NewLine();
+	bool acted = Button(actText.c_str(), canAct(st.width, st.height), actIcon);
 	if (acted)
 		*outW = st.width, *outH = st.height;
 

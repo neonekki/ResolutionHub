@@ -47,11 +47,11 @@ public:
 		};
 
 		scanGroup("tv", "TV resolutions (CE)", S_CE0, S_CE1, "Not supported");
-		ImGui::Spacing();
+		CardGap();
 		scanGroup("pc", "PC resolutions (IT)", S_IT0, S_IT1, "Not supported");
-		ImGui::Spacing();
+		CardGap();
 		scanGroup("native", "Native resolution (PT)", S_PT0, S_PT1, "Use TV/PC information");
-		ImGui::Spacing();
+		CardGap();
 
 		if (BeginCard("quant", "Quantization"))
 		{

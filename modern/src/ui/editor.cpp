@@ -19,7 +19,7 @@ void PushEditor(std::unique_ptr<Editor> editor)
 
 bool EditorOpen() { return !stack.empty(); }
 
-void DrawEditors()
+void DrawEditors(bool keys)
 {
 	if (stack.empty())
 		return;
@@ -65,7 +65,6 @@ void DrawEditors()
 	ImGui::PushStyleColor(ImGuiCol_WindowBg, c.panel);
 	ImGui::PushStyleColor(ImGuiCol_Border, c.controlBorder);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, S(20)));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(16));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
 	ImGui::Begin("##editor_panel", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
 	ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -90,7 +89,7 @@ void DrawEditors()
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(4));
 
 	float bodyW = width - pad * 2;
-	float chrome = S(112) + (stack.size() > 1 ? ImGui::GetTextLineHeightWithSpacing() : 0);
+	float chrome = S(148) + (stack.size() > 1 ? ImGui::GetTextLineHeightWithSpacing() : 0);
 	ImGui::SetNextWindowSizeConstraints(ImVec2(bodyW, 0), ImVec2(bodyW, ImMax(S(120), workSize.y - S(32) - chrome)));
 	ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, S(6));
 	ImGui::BeginChild("##editor_body", ImVec2(bodyW, 0), ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoBackground);
@@ -112,7 +111,8 @@ void DrawEditors()
 	bool cancel = Button("Cancel", true, nullptr, buttonWidth);
 
 	bool typing = ImGui::GetIO().WantTextInput;
-	if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+	canCommit &= keys;
+	if (keys && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
 		cancel = true;
 	if (canCommit && !typing && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
 		ok = true;
@@ -120,7 +120,7 @@ void DrawEditors()
 		ok = true;
 
 	ImGui::End();
-	ImGui::PopStyleVar(4);
+	ImGui::PopStyleVar(3);
 	ImGui::PopStyleColor(2);
 
 	if (ok || cancel)

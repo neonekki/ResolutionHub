@@ -1,4 +1,4 @@
-﻿// Scaled resolutions workspace: port of SRE 1.0's MainWindow (GPU list, add / delete /
+// Scaled resolutions workspace: port of SRE 1.0's MainWindow (GPU list, add / delete /
 // delete all / default, import / export, copy / paste, OK = Save) plus undo / redo,
 // quick-add presets, an aspect ratio helper, per-GPU profiles and save with auto-revert.
 #include <windows.h>
@@ -270,6 +270,7 @@ void DrawListCard(float height)
 	ImGui::PushStyleColor(ImGuiCol_Text, wOk || !*widthText ? c.text : c.textInvalid);
 	ImGui::SetNextItemWidth(box);
 	bool edited = ImGui::InputTextWithHint("##w", "Width", widthText, 6, ImGuiInputTextFlags_CharsDecimal);
+	FocusLine(wOk || !*widthText);
 	enter |= ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Enter, false);
 	ImGui::PopStyleColor();
 	ImGui::SameLine();
@@ -279,6 +280,7 @@ void DrawListCard(float height)
 	ImGui::PushStyleColor(ImGuiCol_Text, hOk || !*heightText ? c.text : c.textInvalid);
 	ImGui::SetNextItemWidth(box);
 	edited |= ImGui::InputTextWithHint("##h", "Height", heightText, 6, ImGuiInputTextFlags_CharsDecimal);
+	FocusLine(hOk || !*heightText);
 	enter |= ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Enter, false);
 	ImGui::PopStyleColor();
 	w = ParseInt(widthText), h = ParseInt(heightText);
@@ -305,7 +307,7 @@ void DrawListCard(float height)
 	if (res.selectionChanged && list.Get(selected, r))
 		FillBoxes(r);
 
-	if (Button("Delete", selected >= 0 && selected < list.GetCount(), ICON_DELETE))
+	if (DangerButton("Delete", selected >= 0 && selected < list.GetCount(), ICON_DELETE))
 	{
 		int keep = selected;
 		if (list.Delete(selected))
@@ -316,15 +318,15 @@ void DrawListCard(float height)
 		}
 	}
 	ImGui::SameLine();
-	if (Button("Delete all", list.GetCount() > 0, ICON_CLEAR))
+	if (DangerButton("Delete all", list.GetCount() > 0, ICON_CLEAR))
 		list.Clear(), selected = -1;
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip("Removes every resolution, the driver's defaults included");
+		Tooltip("Removes every resolution, the driver's defaults included");
 	ImGui::SameLine();
 	if (Button("Default", list != Gpu().GetDefaultResolutionList(), ICON_UNDO))
 		list = Gpu().GetDefaultResolutionList(), selected = -1;
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip("Back to the driver's own list of scaled resolutions");
+		Tooltip("Back to the driver's own list of scaled resolutions");
 	EndCard();
 }
 
@@ -391,6 +393,7 @@ void DrawProfiles()
 	std::string dir = store::GpuProfileDir(Narrow(Gpu().GetName()));
 	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ButtonWidth("Save as profile", ICON_SAVE) - ImGui::GetStyle().ItemSpacing.x);
 	bool enter = ImGui::InputTextWithHint("##sre_profile_name", "Profile name, e.g. Competitive 4:3", profileName, sizeof profileName, ImGuiInputTextFlags_EnterReturnsTrue);
+	FocusLine();
 	std::string name = store::SafeFileName(profileName);
 	ImGui::SameLine();
 	if ((Button("Save as profile", profileName[0] != 0, ICON_SAVE) || (enter && profileName[0])))
@@ -420,7 +423,7 @@ void DrawProfiles()
 				Toast("Failed to import file.", true);
 		}
 		ImGui::SameLine();
-		if (IconButton("del", ICON_DELETE, "Delete this profile file"))
+		if (IconButton("del", ICON_DELETE, "Delete this profile file", true, true))
 			store::DeleteFileUtf8(files[i].path);
 		ImGui::PopID();
 	}
@@ -462,7 +465,7 @@ bool ScaledSave()
 	return true;
 }
 
-void DrawScaledDeviceBar()
+static void DrawScaledDeviceBar()
 {
 	for (int i = 0; i < (int)loaded.size(); i++)
 	{
@@ -492,15 +495,20 @@ void DrawScaledWorkspace()
 	const Palette &c = Colors();
 	if (!Valid())
 	{
-		ImGui::PushFont(FontTitle);
-		ImGui::TextUnformatted("Scaled resolutions");
-		ImGui::PopFont();
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(4));
+		PageTitle("Scaled resolutions", "Resolutions the GPU scales to your panel");
 		ImGui::PushTextWrapPos(0);
 		ImGui::TextColored(c.textSecondary, "No AMD or NVIDIA GPU found. Scaled resolutions need an AMD or NVIDIA driver. Intel and other GPUs are not supported by SRE.");
 		ImGui::PopTextWrapPos();
 		return;
 	}
+
+	PageTitle("Scaled resolutions", "Resolutions the GPU scales to your panel. AMD and NVIDIA.");
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+	ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, S(4));
+	ImGui::BeginChild("##devicebar", ImVec2(0, S(44) + S(8)), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoBackground);
+	ImGui::PopStyleVar(2);
+	DrawScaledDeviceBar();
+	ImGui::EndChild();
 
 	bool blocked = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
 	if (!blocked)
@@ -535,7 +543,6 @@ void DrawScaledWorkspace()
 	const float importW = ButtonWidth("Import", ICON_OPEN);
 	const float exportW = ButtonWidth("Export", ICON_EXPORT);
 	const float divGap = S(16);
-	CenterBegin("##sre_actions");
 	if (Button("Import", true, ICON_OPEN, importW))
 		Import();
 	ImGui::SameLine();
@@ -561,35 +568,36 @@ void DrawScaledWorkspace()
 	ImGui::GetWindowDrawList()->AddLine(ImVec2(div2X, divTop), ImVec2(div2X, divTop + S(16)), ImGui::GetColorU32(c.layerBorder));
 	ImGui::SameLine(0, divGap);
 	ImGui::TextColored(c.textSecondary, "%s", counts.c_str());
-	CenterEnd("##sre_actions");
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(6));
 
 	float footer = S(12) + ImGui::GetFrameHeight();
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 	ImGui::BeginChild("##sre_page", ImVec2(0.0f, -footer - S(10)));
 	ImGui::PopStyleVar();
-	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(S(8), 0.0f));
-	if (ImGui::BeginTable("##sre_cols", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX))
+	// One column in a narrow window: the list's buttons and the aspect helper do not fit side by side.
+	const bool narrow = ImGui::GetContentRegionAvail().x < S(800);
+	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(S(6), narrow ? S(6) : 0.0f));
+	if (ImGui::BeginTable("##sre_cols", narrow ? 1 : 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX))
 	{
 		ImGui::TableSetupColumn("list", ImGuiTableColumnFlags_WidthStretch, 0.38f);
-		ImGui::TableSetupColumn("extras", ImGuiTableColumnFlags_WidthStretch, 0.62f);
-		ImGui::TableNextRow();
-		ImGui::TableSetColumnIndex(0);
+		if (!narrow)
+			ImGui::TableSetupColumn("extras", ImGuiTableColumnFlags_WidthStretch, 0.62f);
+		ImGui::TableNextColumn();
 		{
 			int rows = ImMax(List().GetCount(), 3);
 			float rowH = ImGui::GetTextLineHeight() + S(12);
 			float listH = rows * rowH + (rows - 1) * S(2) + S(8) + 2.0f;
 			float captionH = FontStrong->FontSize + style.ItemSpacing.y + S(4);
-			float wantH = S(24) + captionH + (ImGui::GetFrameHeight() + style.ItemSpacing.y) * 2 + listH + 2.0f;
+			float wantH = S(32) + captionH + (ImGui::GetFrameHeight() + style.ItemSpacing.y) * 2 + listH + 2.0f;
 			float maxH = ImMax(ImGui::GetContentRegionAvail().y - S(2), S(240));
 			float cardH = Smooth(ImGui::GetID("##sre_list_h"), ImMin(wantH, maxH));
 			DrawListCard(cardH);
 		}
-		ImGui::TableSetColumnIndex(1);
+		ImGui::TableNextColumn();
 		DrawQuickAdd();
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (S(16) - style.ItemSpacing.y));
+		CardGap();
 		DrawAspectHelper();
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (S(16) - style.ItemSpacing.y));
+		CardGap();
 		DrawProfiles();
 		ImGui::EndTable();
 	}

@@ -60,7 +60,7 @@ public:
 				item.DetailedResolutions();
 				item.CEAData();
 				DrawDetailed();
-				ImGui::Spacing();
+				CardGap();
 				DrawCEAData();
 				break;
 
@@ -69,7 +69,7 @@ public:
 				item.DetailedResolutions();
 				item.StandardResolutions();
 				DrawDetailed();
-				ImGui::Spacing();
+				CardGap();
 				DrawStandard();
 				break;
 

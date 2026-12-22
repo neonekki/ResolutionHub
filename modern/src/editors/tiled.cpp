@@ -68,7 +68,7 @@ public:
 				}
 			}
 			EndCard();
-			ImGui::Spacing();
+			CardGap();
 
 			if (BeginCard("enclosures", "Physical display enclosures"))
 			{
@@ -78,7 +78,7 @@ public:
 					t.SetPhysicalEnclosures(0);
 			}
 			EndCard();
-			ImGui::Spacing();
+			CardGap();
 
 			if (BeginCard("single_tile", "Single-tile behavior"))
 			{
@@ -92,7 +92,7 @@ public:
 					t.SetSingleTileBehavior(0);
 			}
 			EndCard();
-			ImGui::Spacing();
+			CardGap();
 
 			if (BeginCard("multiple_tile", "Multiple-tile behavior"))
 			{
@@ -116,7 +116,7 @@ public:
 					t.SetVTiles(value);
 			}
 			EndCard();
-			ImGui::Spacing();
+			CardGap();
 
 			if (BeginCard("location", "Tile location"))
 			{
@@ -129,7 +129,7 @@ public:
 					t.SetVLocation(value);
 			}
 			EndCard();
-			ImGui::Spacing();
+			CardGap();
 
 			if (BeginCard("size", "Tile size"))
 			{
@@ -142,7 +142,7 @@ public:
 					t.SetVSize(value);
 			}
 			EndCard();
-			ImGui::Spacing();
+			CardGap();
 
 			if (BeginCard("bezel", "Bezel size in pixels"))
 			{

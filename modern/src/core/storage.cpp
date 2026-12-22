@@ -127,8 +127,8 @@ Settings LoadSettings()
 	s.theme = GetPrivateProfileIntW(L"General", L"Theme", s.theme, ini.c_str());
 	s.animatedBackground = GetPrivateProfileIntW(L"General", L"AnimatedBackground", 1, ini.c_str()) != 0;
 	s.mica = GetPrivateProfileIntW(L"General", L"Mica", 1, ini.c_str()) != 0;
-	if (s.theme < 0 || s.theme > 2)
-		s.theme = 0;
+	if (s.theme < 0 || s.theme > 3)
+		s.theme = 3;
 	s.checkUpdates = GetPrivateProfileIntW(L"Updates", L"CheckOnStart", 0, ini.c_str()) != 0;
 	wchar_t repo[256];
 	GetPrivateProfileStringW(L"Updates", L"Repository", L"", repo, 256, ini.c_str());

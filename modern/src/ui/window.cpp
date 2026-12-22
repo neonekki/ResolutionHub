@@ -10,7 +10,6 @@
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
-#include "background.h"
 #include "theme.h"
 
 #pragma comment(lib, "dcomp.lib")
@@ -35,12 +34,9 @@ float dpiScale = 1;
 int idleFrames;
 bool active = true;
 
-// Background texture: the web is drawn into mip 0, mips are generated, and a low mip serves as the blur.
-ID3D11Texture2D *bgTexture;
-ID3D11RenderTargetView *bgTarget;
-ID3D11ShaderResourceView *bgAll, *bgSharp, *bgBlur;
-bool bgEnabled = true;
-const UINT bgMips = 5, bgBlurMip = 3;
+bool themeChanged;     // Windows changed a color or animation setting
+bool bgEnabled = true; // the user's setting
+bool bgMotion = true;  // Windows "Animation effects"
 CaptionButton hover, pressed;
 
 int FrameX() { UINT dpi = GetDpiForWindow(window); return GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi); }
@@ -67,12 +63,12 @@ template <class T> void Release(T *&p)
 	p = nullptr;
 }
 
-bool IsWindows11Mica()
+DWORD WindowsBuild()
 {
 	typedef LONG(WINAPI * RtlGetVersionProc)(OSVERSIONINFOW *);
 	auto rtlGetVersion = (RtlGetVersionProc)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion");
 	OSVERSIONINFOW info = {sizeof info};
-	return rtlGetVersion && rtlGetVersion(&info) == 0 && info.dwBuildNumber >= 22621;
+	return rtlGetVersion && rtlGetVersion(&info) == 0 ? info.dwBuildNumber : 0;
 }
 
 bool UseMica() { return mica && ui::Colors().mica; }
@@ -89,80 +85,26 @@ void ApplyWindowTheme()
 		MARGINS margins = {0, 0, 0, 1};
 		DwmExtendFrameIntoClientArea(window, &margins);
 	}
+	// Native file dialogs and the window menu follow this undocumented uxtheme switch (build 18362+).
+	if (WindowsBuild() >= 18362)
+	{
+		HMODULE uxtheme = GetModuleHandleW(L"uxtheme.dll");
+		if (auto setMode = (int(WINAPI *)(int))GetProcAddress(uxtheme, MAKEINTRESOURCEA(135)))
+			setMode(dark ? 2 : 3); // ForceDark, ForceLight
+		if (auto flush = (void(WINAPI *)())GetProcAddress(uxtheme, MAKEINTRESOURCEA(136)))
+			flush();
+	}
 }
 
-void ReleaseBackground()
+bool ReadMotion()
 {
-	if (bgSharp) bgSharp->Release();
-	if (bgBlur) bgBlur->Release();
-	if (bgAll) bgAll->Release();
-	if (bgTarget) bgTarget->Release();
-	if (bgTexture) bgTexture->Release();
-	bgSharp = bgBlur = bgAll = nullptr;
-	bgTarget = nullptr;
-	bgTexture = nullptr;
+	BOOL on = TRUE;
+	SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0);
+	return on != FALSE;
 }
 
-void CreateBackground()
-{
-	ReleaseBackground();
-	D3D11_TEXTURE2D_DESC desc = {};
-	desc.Width = width;
-	desc.Height = height;
-	desc.MipLevels = bgMips;
-	desc.ArraySize = 1;
-	desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-	desc.SampleDesc.Count = 1;
-	desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-	desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
-	if (FAILED(device->CreateTexture2D(&desc, nullptr, &bgTexture)))
-		return;
-	D3D11_RENDER_TARGET_VIEW_DESC rtv = {};
-	rtv.Format = desc.Format;
-	rtv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-	device->CreateRenderTargetView(bgTexture, &rtv, &bgTarget);
-	D3D11_SHADER_RESOURCE_VIEW_DESC srv = {};
-	srv.Format = desc.Format;
-	srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-	srv.Texture2D.MipLevels = bgMips;
-	device->CreateShaderResourceView(bgTexture, &srv, &bgAll);
-	srv.Texture2D.MipLevels = 1;
-	device->CreateShaderResourceView(bgTexture, &srv, &bgSharp);
-	srv.Texture2D.MostDetailedMip = bgBlurMip;
-	device->CreateShaderResourceView(bgTexture, &srv, &bgBlur);
-}
-
-void RenderBackground()
-{
-	if (!bgEnabled || !bgTarget)
-		return;
-	static ImDrawList *dl = new ImDrawList(ImGui::GetDrawListSharedData());
-	dl->_ResetForNewFrame();
-	dl->PushTextureID(ImGui::GetIO().Fonts->TexID);
-	dl->PushClipRect(ImVec2(0, 0), ImVec2((float)width, (float)height));
-	POINT cursor;
-	GetCursorPos(&cursor);
-	ScreenToClient(window, &cursor);
-	RECT client;
-	GetClientRect(window, &client);
-	ImVec2 mouse = PtInRect(&client, cursor) && active ? ImVec2((float)cursor.x, (float)cursor.y) : ImVec2(-1, -1);
-	ui::DrawWebBackground(dl, ImVec2((float)width, (float)height), mouse, ImGui::GetTime());
-
-	ImDrawData data;
-	data.Valid = true;
-	data.DisplayPos = ImVec2(0, 0);
-	data.DisplaySize = ImVec2((float)width, (float)height);
-	data.FramebufferScale = ImVec2(1, 1);
-	data.AddDrawList(dl);
-	const ImVec4 &bg = ui::Colors().background;
-	float clear[4] = {bg.x, bg.y, bg.z, UseMica() ? 0.0f : 1.0f};
-	if (UseMica())
-		clear[0] = clear[1] = clear[2] = 0;
-	context->OMSetRenderTargets(1, &bgTarget, nullptr);
-	context->ClearRenderTargetView(bgTarget, clear);
-	ImGui_ImplDX11_RenderDrawData(&data);
-	context->GenerateMips(bgAll);
-}
+bool WebVisible() { return bgEnabled && ui::Colors().oled; }
+bool WebMoving() { return WebVisible() && bgMotion && active && !IsIconic(window); }
 
 void CreateTarget()
 {
@@ -227,13 +169,11 @@ bool CreateDevice()
 		return false;
 
 	CreateTarget();
-	CreateBackground();
 	return true;
 }
 
 void DestroyDevice()
 {
-	ReleaseBackground();
 	Release(target);
 	Release(dcompVisual);
 	Release(dcompTarget);
@@ -266,10 +206,7 @@ void Resize(UINT w, UINT h)
 	if (FAILED(swapChain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0)))
 		RecreateDevice();
 	else
-	{
 		CreateTarget();
-		CreateBackground();
-	}
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -305,6 +242,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 		if (!IsZoomed(hwnd) && pt.y < FrameY())
 			return HTTOP;
 		if (pt.y >= (LONG)AppCaptionHeight())
+			return HTCLIENT;
+		if (AppTitleBarItemAt((float)pt.x, (float)pt.y))
 			return HTCLIENT;
 		CaptionButton b = ButtonAt(pt);
 		return b ? ToHit(b) : HTCAPTION;
@@ -373,14 +312,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 		return 0;
 	}
 	case WM_SETTINGCHANGE:
-		if (lParam && lstrcmpW((LPCWSTR)lParam, L"ImmersiveColorSet") == 0)
-		{
-			ApplyWindowTheme();
-			ui::ApplyTheme(dpiScale);
-		}
+		if (wParam == SPI_SETCLIENTAREAANIMATION || (lParam && lstrcmpW((LPCWSTR)lParam, L"ImmersiveColorSet") == 0))
+			themeChanged = true;
 		break;
 	case WM_DWMCOLORIZATIONCOLORCHANGED:
-		ui::ApplyTheme(dpiScale);
+		themeChanged = true;
 		break;
 	case WM_DISPLAYCHANGE:
 		AppDisplaysChanged();
@@ -404,13 +340,20 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 } // namespace
 
 HWND AppWindow() { return window; }
-float AppCaptionHeight() { return 40 * dpiScale; }
+float AppCaptionHeight() { return 48 * dpiScale; }
 float AppCaptionButtonWidth() { return 46 * dpiScale; }
 CaptionButton AppCaptionHover() { return hover; }
 CaptionButton AppCaptionPressed() { return pressed; }
 bool AppWindowActive() { return active; }
 bool AppMaximized() { return IsZoomed(window) != FALSE; }
-ImTextureID AppBackground(bool blurred) { return bgEnabled ? (ImTextureID)(blurred ? bgBlur : bgSharp) : (ImTextureID)0; }
+bool AppWebVisible() { return WebVisible(); }
+double AppWebTime()
+{
+	static double time;
+	if (WebMoving())
+		time += ImGui::GetIO().DeltaTime;
+	return time;
+}
 void AppSetBackgroundEnabled(bool enabled) { bgEnabled = enabled; }
 void AppApplyWindowTheme() { ApplyWindowTheme(); }
 
@@ -419,7 +362,7 @@ void AppWake() { idleFrames = 0; }
 int RunGui(HINSTANCE instance, int show)
 {
 	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-	mica = IsWindows11Mica();
+	mica = WindowsBuild() >= 22621;
 
 	WNDCLASSEXW wc = {sizeof wc};
 	wc.style = CS_HREDRAW | CS_VREDRAW;
@@ -470,6 +413,7 @@ int RunGui(HINSTANCE instance, int show)
 	ui::BuildFonts(dpiScale);
 	ui::ApplyTheme(dpiScale);
 
+	bgMotion = ReadMotion();
 	if (!AppInit())
 		return 1;
 
@@ -479,9 +423,9 @@ int RunGui(HINSTANCE instance, int show)
 	bool running = true;
 	while (running)
 	{
-		// Render continuously while there is input or animation, then idle at ~10 fps.
-		if (idleFrames > 30 && !AppAnimating() && (!bgEnabled || !active || IsIconic(window))) // the web only animates in the focused window
-			MsgWaitForMultipleObjects(0, nullptr, FALSE, 100, QS_ALLINPUT);
+		// Render continuously while there is input or animation, then idle: ~30 fps for the slow web, else a few frames per second.
+		if (idleFrames > 30 && !AppAnimating())
+			MsgWaitForMultipleObjects(0, nullptr, FALSE, WebMoving() ? 33 : active ? 100 : 500, QS_ALLINPUT);
 		MSG msg;
 		while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
 		{
@@ -511,6 +455,13 @@ int RunGui(HINSTANCE instance, int show)
 			ui::ApplyTheme(dpiScale);
 			ImGui_ImplDX11_InvalidateDeviceObjects();
 		}
+		if (themeChanged) // applied here, not in WndProc: a file dialog can pump messages in the middle of a frame
+		{
+			themeChanged = false;
+			bgMotion = ReadMotion();
+			ui::ApplyTheme(dpiScale);
+			ApplyWindowTheme();
+		}
 
 		ImGui_ImplDX11_NewFrame();
 		ImGui_ImplWin32_NewFrame();
@@ -522,7 +473,6 @@ int RunGui(HINSTANCE instance, int show)
 		float clear[4] = {0, 0, 0, 0};
 		if (!UseMica()) // OLED, or no Mica on this Windows: paint the theme's base color
 			clear[0] = bg.x, clear[1] = bg.y, clear[2] = bg.z, clear[3] = 1;
-		RenderBackground();
 		if (target)
 		{
 			context->OMSetRenderTargets(1, &target, nullptr);

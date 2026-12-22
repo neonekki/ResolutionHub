@@ -43,7 +43,7 @@ public:
 			}
 		}
 		EndCard();
-		ImGui::Spacing();
+		CardGap();
 
 		if (BeginCard("type", "Static metadata"))
 		{
@@ -51,7 +51,7 @@ public:
 				h.SetType(0, checked);
 		}
 		EndCard();
-		ImGui::Spacing();
+		CardGap();
 
 		const char *luminanceCaption;
 		if (h.LuminancePossible(2))

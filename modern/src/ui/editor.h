@@ -40,6 +40,7 @@ protected:
 void PushEditor(std::unique_ptr<Editor> editor);
 bool EditorOpen();
 // Draws the top editor over the whole viewport. Call once per frame after the main view.
-void DrawEditors();
+// keys: Enter and Esc press OK and Cancel; off while another dialog is on top.
+void DrawEditors(bool keys);
 
 } // namespace ui
